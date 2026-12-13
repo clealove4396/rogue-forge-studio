@@ -40,11 +40,13 @@ import { ConfigModal, type ConfigTab } from './components/ConfigModal';
 import { ExportModal } from './components/ExportModal';
 
 const THEMES: Array<{ id: ThemeId; name: string; swatch: string }> = [
+  { id: 'vscode', name: 'VS Code 深色', swatch: '#007acc' },
+  { id: 'purewhite', name: '极简纯白', swatch: '#ffffff' },
   { id: 'rose', name: '樱粉暗夜', swatch: '#f472b6' },
   { id: 'aurora', name: '星海极光', swatch: '#38bdf8' },
   { id: 'violet', name: '暮紫霓虹', swatch: '#c084fc' },
   { id: 'amber', name: '琥珀曜金', swatch: '#fbbf24' },
-  { id: 'frost', name: '流光冰白', swatch: '#f1f5f9' },
+  { id: 'frost', name: '流光冰白', swatch: '#e2e8f0' },
 ];
 
 const COL_OPTIONS: Array<{ value: GridCols; label: string }> = [
@@ -409,6 +411,14 @@ export default function App() {
               <Download className="w-3.5 h-3.5" />
               导出
             </GlassButton>
+
+            {/* Top-right Project Brand Name */}
+            <span
+              className="hidden sm:inline-flex items-center gap-1.5 pl-2 ml-0.5 border-l border-[var(--cf-border)] text-xs font-bold tracking-tight opacity-85 select-none"
+              title="RogueForge Studio"
+            >
+              RogueForge Studio
+            </span>
           </div>
         </GlassPanel>
 

@@ -18,8 +18,44 @@
 }
 
 /* =========================================================
-   5 Curated iOS 26/27 Liquid Glass Themes
+   7 Curated Themes (VS Code Dark+ Default, Pure White, + 5 Liquid Glass)
    ========================================================= */
+[data-theme="vscode"] {
+  color-scheme: dark;
+  --cf-accent-1: #3794ff;
+  --cf-accent-2: #007acc;
+  --cf-accent-rgb: 55, 148, 255;
+  --cf-text: #d4d4d4;
+  --cf-muted: rgba(212, 212, 212, 0.62);
+  --cf-border: rgba(255, 255, 255, 0.1);
+  --cf-glass-top: rgba(37, 37, 38, 0.92);
+  --cf-glass-bot: rgba(30, 30, 30, 0.92);
+  --cf-input-bg: #1e1e1e;
+  --cf-option-bg: #252526;
+  --cf-orb-1: rgba(0, 122, 204, 0.08);
+  --cf-orb-2: rgba(55, 148, 255, 0.06);
+  background: #1e1e1e;
+  color: var(--cf-text);
+}
+
+[data-theme="purewhite"] {
+  color-scheme: light;
+  --cf-accent-1: #0066b8;
+  --cf-accent-2: #005091;
+  --cf-accent-rgb: 0, 102, 184;
+  --cf-text: #0f172a;
+  --cf-muted: rgba(15, 23, 42, 0.58);
+  --cf-border: rgba(15, 23, 42, 0.12);
+  --cf-glass-top: rgba(255, 255, 255, 0.96);
+  --cf-glass-bot: rgba(248, 250, 252, 0.94);
+  --cf-input-bg: #ffffff;
+  --cf-option-bg: #ffffff;
+  --cf-orb-1: rgba(0, 102, 184, 0.06);
+  --cf-orb-2: rgba(148, 163, 184, 0.08);
+  background: #f5f7fa;
+  color: var(--cf-text);
+}
+
 [data-theme="rose"] {
   color-scheme: dark;
   --cf-accent-1: #f472b6;
@@ -160,14 +196,15 @@
   transition: background-color 0.2s ease, box-shadow 0.2s ease;
 }
 
-[data-theme="frost"] .liquid-glass {
+[data-theme="frost"] .liquid-glass,
+[data-theme="purewhite"] .liquid-glass {
   box-shadow:
-    0 18px 40px -16px rgba(15, 23, 42, 0.14),
+    0 14px 32px -14px rgba(15, 23, 42, 0.12),
     inset 0 1.5px 1px rgba(255, 255, 255, 0.92),
-    inset 0 0 0 1px rgba(255, 255, 255, 0.6);
+    inset 0 0 0 1px rgba(15, 23, 42, 0.08);
 }
 
-/* Crisp dark typography overrides for Light Frost theme */
+/* Crisp dark typography overrides for Light themes (Frost & Pure White) */
 [data-theme="frost"] .text-pink-50,
 [data-theme="frost"] .text-pink-100,
 [data-theme="frost"] .text-pink-100\/85,
@@ -186,7 +223,26 @@
 [data-theme="frost"] .text-amber-50,
 [data-theme="frost"] .text-amber-100,
 [data-theme="frost"] .text-amber-200,
-[data-theme="frost"] .text-amber-300 {
+[data-theme="frost"] .text-amber-300,
+[data-theme="purewhite"] .text-pink-50,
+[data-theme="purewhite"] .text-pink-100,
+[data-theme="purewhite"] .text-pink-100\/85,
+[data-theme="purewhite"] .text-pink-100\/80,
+[data-theme="purewhite"] .text-pink-100\/65,
+[data-theme="purewhite"] .text-pink-200,
+[data-theme="purewhite"] .text-pink-200\/75,
+[data-theme="purewhite"] .text-pink-200\/70,
+[data-theme="purewhite"] .text-pink-200\/60,
+[data-theme="purewhite"] .text-pink-200\/55,
+[data-theme="purewhite"] .text-pink-200\/45,
+[data-theme="purewhite"] .text-pink-200\/40,
+[data-theme="purewhite"] .text-pink-200\/35,
+[data-theme="purewhite"] .text-pink-300,
+[data-theme="purewhite"] .text-pink-300\/80,
+[data-theme="purewhite"] .text-amber-50,
+[data-theme="purewhite"] .text-amber-100,
+[data-theme="purewhite"] .text-amber-200,
+[data-theme="purewhite"] .text-amber-300 {
   color: #0f172a !important;
 }
 
@@ -194,57 +250,82 @@
 [data-theme="frost"] .text-pink-200\/45,
 [data-theme="frost"] .text-pink-200\/40,
 [data-theme="frost"] .text-pink-200\/35,
-[data-theme="frost"] .text-pink-200\/60 {
+[data-theme="frost"] .text-pink-200\/60,
+[data-theme="purewhite"] .text-pink-200\/55,
+[data-theme="purewhite"] .text-pink-200\/45,
+[data-theme="purewhite"] .text-pink-200\/40,
+[data-theme="purewhite"] .text-pink-200\/35,
+[data-theme="purewhite"] .text-pink-200\/60 {
   color: #475569 !important;
 }
 
 [data-theme="frost"] .text-rose-200,
-[data-theme="frost"] .text-rose-300 {
+[data-theme="frost"] .text-rose-300,
+[data-theme="purewhite"] .text-rose-200,
+[data-theme="purewhite"] .text-rose-300 {
   color: #be123c !important;
 }
 
-[data-theme="frost"] .text-violet-200 {
+[data-theme="frost"] .text-violet-200,
+[data-theme="purewhite"] .text-violet-200 {
   color: #6d28d9 !important;
 }
 
-[data-theme="frost"] .text-slate-200 {
+[data-theme="frost"] .text-slate-200,
+[data-theme="purewhite"] .text-slate-200 {
   color: #334155 !important;
 }
 
-[data-theme="frost"] .text-sky-300 {
+[data-theme="frost"] .text-sky-300,
+[data-theme="purewhite"] .text-sky-300 {
   color: #0369a1 !important;
 }
 
-[data-theme="frost"] .text-emerald-300 {
+[data-theme="frost"] .text-emerald-300,
+[data-theme="purewhite"] .text-emerald-300 {
   color: #047857 !important;
 }
 
-[data-theme="frost"] .text-amber-300 {
+[data-theme="frost"] .text-amber-300,
+[data-theme="purewhite"] .text-amber-300 {
   color: #b45309 !important;
 }
 
 [data-theme="frost"] .bg-black\/20,
 [data-theme="frost"] .bg-black\/25,
 [data-theme="frost"] .bg-black\/35,
-[data-theme="frost"] .bg-black\/15 {
-  background-color: rgba(15, 23, 42, 0.06) !important;
+[data-theme="frost"] .bg-black\/15,
+[data-theme="purewhite"] .bg-black\/20,
+[data-theme="purewhite"] .bg-black\/25,
+[data-theme="purewhite"] .bg-black\/35,
+[data-theme="purewhite"] .bg-black\/15 {
+  background-color: rgba(15, 23, 42, 0.055) !important;
 }
 
 [data-theme="frost"] .bg-white\/8,
 [data-theme="frost"] .bg-white\/10,
 [data-theme="frost"] .bg-white\/\[0\.08\],
 [data-theme="frost"] .bg-white\/\[0\.06\],
-[data-theme="frost"] .bg-white\/\[0\.05\] {
-  background-color: rgba(255, 255, 255, 0.72) !important;
+[data-theme="frost"] .bg-white\/\[0\.05\],
+[data-theme="purewhite"] .bg-white\/8,
+[data-theme="purewhite"] .bg-white\/10,
+[data-theme="purewhite"] .bg-white\/\[0\.08\],
+[data-theme="purewhite"] .bg-white\/\[0\.06\],
+[data-theme="purewhite"] .bg-white\/\[0\.05\] {
+  background-color: rgba(15, 23, 42, 0.045) !important;
 }
 
 [data-theme="frost"] input::placeholder,
-[data-theme="frost"] textarea::placeholder {
+[data-theme="frost"] textarea::placeholder,
+[data-theme="purewhite"] input::placeholder,
+[data-theme="purewhite"] textarea::placeholder {
   color: rgba(15, 23, 42, 0.42) !important;
 }
 
 [data-theme="frost"] .liquid-btn-primary,
-[data-theme="frost"] .liquid-active-chip {
+[data-theme="frost"] .liquid-active-chip,
+[data-theme="purewhite"] .liquid-btn-primary,
+[data-theme="purewhite"] .liquid-active-chip {
   color: #ffffff !important;
 }
 

@@ -43,21 +43,36 @@ export type SortBy =
   | 'attack-desc'
   | 'rarity'
   | 'name';
-export type ThemeId = 'rose' | 'aurora' | 'violet' | 'amber' | 'frost';
+export type ThemeId =
+  | 'vscode'
+  | 'purewhite'
+  | 'rose'
+  | 'aurora'
+  | 'violet'
+  | 'amber'
+  | 'frost';
 export type ViewMode = 'grid' | 'list';
 export type GridCols = 'auto' | 3 | 4 | 5 | 6;
 
-const THEME_STORAGE_KEY = 'cardforge_theme_v1';
+const THEME_STORAGE_KEY = 'rogueforge_theme_v2';
 function loadInitialTheme(): ThemeId {
   try {
     const v = window.localStorage.getItem(THEME_STORAGE_KEY);
-    if (v === 'rose' || v === 'aurora' || v === 'violet' || v === 'amber' || v === 'frost') {
+    if (
+      v === 'vscode' ||
+      v === 'purewhite' ||
+      v === 'rose' ||
+      v === 'aurora' ||
+      v === 'violet' ||
+      v === 'amber' ||
+      v === 'frost'
+    ) {
       return v;
     }
   } catch {
     // ignore
   }
-  return 'rose';
+  return 'vscode';
 }
 
 export type EventGeneratorPreset =
@@ -182,7 +197,13 @@ interface CardForgeState {
   duplicateEvent: (id: string) => string | null;
   updateEvent: (id: string, patch: Partial<GameEvent>) => void;
   deleteEvent: (id: string) => void;
-  addEventStage: (eventId: string) => void;
+  addEventStage: (eventId: string, pos?: { x: number; y: number }) => string;
+  addLinkedEventStage: (
+    eventId: string,
+    fromStageId: string,
+    choiceId: string,
+    pos: { x: number; y: number }
+  ) => string;
   updateEventStage: (
     eventId: string,
     stageId: string,
@@ -1287,17 +1308,20 @@ export const useCardStore = create<CardForgeState>((set, get) => {
         events: p.events.filter((e) => e.id !== id),
       })),
 
-    addEventStage: (eventId) =>
+    addEventStage: (eventId, pos) => {
+      const newId = uid('stg');
       mutateProject((p) => ({
         ...p,
         events: p.events.map((e) => {
           if (e.id !== eventId) return e;
           const idx = e.stages.length + 1;
           const newStage: EventStage = {
-            id: uid('stg'),
-            title: `Step ${idx}：新阶段`,
+            id: newId,
+            title: `Step ${idx}：新节点`,
             triggerCondition: '',
             description: '',
+            x: pos?.x ?? 60 + (idx - 1) * 320,
+            y: pos?.y ?? 80 + ((idx - 1) % 2) * 140,
             choices: [
               {
                 id: uid('ch'),
@@ -1313,7 +1337,60 @@ export const useCardStore = create<CardForgeState>((set, get) => {
             updatedAt: Date.now(),
           };
         }),
-      })),
+      }));
+      return newId;
+    },
+
+    addLinkedEventStage: (eventId, fromStageId, choiceId, pos) => {
+      const newId = uid('stg');
+      mutateProject((p) => ({
+        ...p,
+        events: p.events.map((e) => {
+          if (e.id !== eventId) return e;
+          const idx = e.stages.length + 1;
+          const newStage: EventStage = {
+            id: newId,
+            title: `Step ${idx}：分支节点`,
+            triggerCondition: '',
+            description: '',
+            x: pos.x,
+            y: pos.y,
+            choices: [
+              {
+                id: uid('ch'),
+                label: '继续',
+                outcomeType: 'reward',
+              },
+            ],
+          };
+          return {
+            ...e,
+            category: 'chain',
+            stages: [
+              ...e.stages.map((s) =>
+                s.id === fromStageId
+                  ? {
+                      ...s,
+                      choices: s.choices.map((c) =>
+                        c.id === choiceId
+                          ? {
+                              ...c,
+                              outcomeType: 'next_stage' as const,
+                              nextStageId: newId,
+                            }
+                          : c
+                      ),
+                    }
+                  : s
+              ),
+              newStage,
+            ],
+            updatedAt: Date.now(),
+          };
+        }),
+      }));
+      return newId;
+    },
 
     updateEventStage: (eventId, stageId, patch) =>
       mutateProject((p) => ({

@@ -143,6 +143,9 @@ export interface EventStage {
   triggerCondition?: string;
   description: string;
   choices: EventChoice[];
+  /** Optional node-graph canvas position */
+  x?: number;
+  y?: number;
 }
 
 export interface GameEvent {
