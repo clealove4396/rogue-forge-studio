@@ -344,7 +344,7 @@ export default {
         'https://raw.githubusercontent.com/clealove4396/rogue-forge-studio/main/RogueForge.html',
         {
           // @ts-expect-error Cloudflare Workers cf fetch init
-          cf: { cacheTtl: 180, cacheEverything: true },
+          cf: { cacheTtl: 10, cacheEverything: true },
         }
       );
       if (upstream.ok) {
@@ -352,7 +352,7 @@ export default {
           status: 200,
           headers: {
             'Content-Type': 'text/html; charset=utf-8',
-            'Cache-Control': 'public, max-age=180',
+            'Cache-Control': 'no-cache, must-revalidate',
           },
         });
       }

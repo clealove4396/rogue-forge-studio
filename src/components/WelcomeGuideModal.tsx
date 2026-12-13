@@ -2,7 +2,8 @@ import React, { useEffect, useRef } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { ArrowRight, Cloud, Sparkles, Upload } from 'lucide-react';
 import { useI18n } from '../utils/i18n';
-import { GlassButton, IOS_SHEET } from './LiquidGlass';
+import { GlassButton, GlassPanel, IOS_SHEET } from './LiquidGlass';
+import { WelcomeHeroArt } from './WelcomeHeroArt';
 
 interface WelcomeGuideModalProps {
   open: boolean;
@@ -391,44 +392,69 @@ export const WelcomeGuideModal: React.FC<WelcomeGuideModalProps> = ({
 
           <div />
 
-          {/* Minimalist Center Stage: Just Brand Name + Action Buttons */}
+          {/* Center Stage: Brand Title + Compact Arcane Card Girl Showcase + Short Guide + Buttons */}
           <motion.div
             ref={heroRef}
             initial={{ opacity: 0, y: 20, scale: 0.96 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: -10, scale: 0.98 }}
             transition={IOS_SHEET}
-            className="relative z-10 flex flex-col items-center text-center space-y-7 transition-transform duration-200 ease-out will-change-transform"
+            className="relative z-10 w-full max-w-md flex flex-col items-center text-center space-y-5 transition-transform duration-200 ease-out will-change-transform"
           >
-            <div
-              className="w-16 h-16 rounded-[22px] text-white flex items-center justify-center"
-              style={{
-                background:
-                  'linear-gradient(135deg, var(--cf-accent-1), var(--cf-accent-2))',
-                boxShadow: '0 14px 40px -8px rgba(var(--cf-accent-rgb), 0.65)',
-              }}
-            >
-              <Sparkles className="w-8 h-8" />
-            </div>
-
-            <h1 className="text-4xl sm:text-6xl font-extrabold tracking-tight select-none">
-              <span
-                className="bg-clip-text text-transparent"
+            {/* Compact Brand Header */}
+            <div className="flex items-center gap-3">
+              <div
+                className="w-10 h-10 rounded-2xl text-white flex items-center justify-center shrink-0"
                 style={{
-                  backgroundImage:
-                    'linear-gradient(135deg, var(--cf-text) 30%, var(--cf-accent-1) 80%, var(--cf-accent-2) 100%)',
+                  background:
+                    'linear-gradient(135deg, var(--cf-accent-1), var(--cf-accent-2))',
+                  boxShadow: '0 10px 28px -6px rgba(var(--cf-accent-rgb), 0.65)',
                 }}
               >
-                RogueForge Studio
-              </span>
-            </h1>
+                <Sparkles className="w-5 h-5" />
+              </div>
+              <h1 className="text-2xl sm:text-4xl font-extrabold tracking-tight select-none">
+                <span
+                  className="bg-clip-text text-transparent"
+                  style={{
+                    backgroundImage:
+                      'linear-gradient(135deg, var(--cf-text) 30%, var(--cf-accent-1) 80%, var(--cf-accent-2) 100%)',
+                  }}
+                >
+                  RogueForge Studio
+                </span>
+              </h1>
+            </div>
 
-            <div className="flex flex-wrap items-center justify-center gap-3 pt-1">
+            {/* Compact Frosted Showcase Frame with Mage Girl Playing Magic Cards + Concise Guide */}
+            <GlassPanel
+              sheen
+              className="w-full rounded-[26px] p-3.5 space-y-3 text-left"
+            >
+              <WelcomeHeroArt />
+              <div className="px-1 space-y-1 text-xs leading-relaxed opacity-80">
+                <p>
+                  {t(
+                    '点击任意卡牌即可编辑词段、数值与手绘插图；切换顶部「事件 / 背包 / 敌人 / 遗物」管理完整肉鸽内容。',
+                    'Click any card to edit segments, stats & hand-drawn art; switch top tabs for Events, Bag, Enemies & Relics.'
+                  )}
+                </p>
+                <p className="text-[11px] opacity-70">
+                  {t(
+                    '数据默认本地实时保存 · 顶栏「设置」可切换主题、语言与编辑框位置。',
+                    'Auto-saved locally · Open Settings in the top bar for themes, language & editor layout.'
+                  )}
+                </p>
+              </div>
+            </GlassPanel>
+
+            {/* Action Buttons */}
+            <div className="flex flex-wrap items-center justify-center gap-2.5">
               <GlassButton
                 size="md"
                 variant="primary"
                 onClick={() => onEnterWorkspace(dontShow)}
-                className="px-7 py-2.5 text-sm font-semibold shadow-xl"
+                className="px-6 py-2 text-sm font-semibold shadow-xl"
               >
                 {t('进入工坊', 'Enter Studio')}
                 <ArrowRight className="w-4 h-4" />
@@ -439,7 +465,7 @@ export const WelcomeGuideModal: React.FC<WelcomeGuideModalProps> = ({
                   onEnterWorkspace(dontShow);
                   onOpenImport();
                 }}
-                className="px-5 py-2.5 text-sm"
+                className="px-4 py-2 text-sm"
               >
                 <Upload className="w-4 h-4" />
                 {t('导入 JSON', 'Import JSON')}
@@ -450,7 +476,7 @@ export const WelcomeGuideModal: React.FC<WelcomeGuideModalProps> = ({
                   onEnterWorkspace(dontShow);
                   onOpenCloudRoom();
                 }}
-                className="px-5 py-2.5 text-sm"
+                className="px-4 py-2 text-sm"
               >
                 <Cloud className="w-4 h-4" />
                 {t('云端房间', 'Cloud Room')}
