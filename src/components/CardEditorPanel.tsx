@@ -20,6 +20,7 @@ import {
   SegmentSeparator,
 } from '../types/card';
 import { exportSingleCardPng } from '../utils/exporters';
+import { useI18n } from '../utils/i18n';
 import { GlassButton, GlassPanel, IOS_BOUNCY, IOS_SPRING } from './LiquidGlass';
 import { SvgCardCanvas } from './SvgCardCanvas';
 import { ArtSketchPad } from './ArtSketchPad';
@@ -39,6 +40,7 @@ export const CardEditorPanel: React.FC<CardEditorPanelProps> = ({
   onClose,
   onOpenConfig,
 }) => {
+  const { t } = useI18n();
   const {
     project,
     updateCard,
@@ -77,12 +79,17 @@ export const CardEditorPanel: React.FC<CardEditorPanelProps> = ({
     project.rarities.find((r) => r.id === card.rarityId) ?? project.rarities[0];
   const rarRgb = rarity?.rgb ?? { r: 148, g: 163, b: 184 };
 
-  const activeVariantIdx = card.activeVariantIndex ?? 0;
-  const activeVariant = card.variants?.[activeVariantIdx] ?? null;
+  const variantCount = card.variants?.length ?? 0;
+  const activeVariantIdx =
+    variantCount > 0
+      ? Math.max(0, Math.min(card.activeVariantIndex ?? 0, variantCount - 1))
+      : 0;
+  const activeVariant =
+    variantCount > 0 ? (card.variants?.[activeVariantIdx] ?? null) : null;
   const renderedDesc = renderCardDescription(card, project.effectTemplates);
 
   const saveCompressedArt = (jpegDataUrl: string) => {
-    if (activeVariant && card.variants && card.variants.length > 1) {
+    if (activeVariant && card.variants && card.variants.length > 0) {
       updateVariantMeta(card.id, activeVariantIdx, { art: jpegDataUrl });
     } else {
       updateCard(card.id, { artDataUrl: jpegDataUrl });
@@ -144,12 +151,12 @@ export const CardEditorPanel: React.FC<CardEditorPanelProps> = ({
       className="h-full rounded-[28px] flex flex-col overflow-hidden"
     >
       {/* Top Bar */}
-      <div className="px-4 py-3 border-b border-pink-200/10 flex items-center justify-between gap-2">
+      <div className="px-4 py-3 border-b border-[var(--cf-border)] flex items-center justify-between gap-2">
         <input
           value={card.name}
           onChange={(e) => updateCard(card.id, { name: e.target.value })}
-          placeholder="卡牌名称..."
-          className="bg-transparent text-sm font-bold text-pink-50 outline-none flex-1 min-w-0 placeholder:text-pink-200/30"
+          placeholder={t('卡牌名称...', 'Card name...')}
+          className="bg-transparent text-sm font-bold outline-none flex-1 min-w-0 placeholder:opacity-35"
         />
         <div className="flex items-center gap-1 shrink-0">
           <GlassButton
@@ -159,17 +166,17 @@ export const CardEditorPanel: React.FC<CardEditorPanelProps> = ({
               setLayoutMode((v) => !v);
               setSelectedEl(null);
             }}
-            title="拖拽调整 SVG 卡面元素位置"
+            title={t('拖拽调整 SVG 卡面元素位置', 'Drag SVG elements to adjust card layout')}
           >
             <Move className="w-3 h-3" />
-            {layoutMode ? '返回编辑' : '排版'}
+            {layoutMode ? t('返回编辑', 'Edit') : t('排版', 'Layout')}
           </GlassButton>
           <GlassButton
             size="xs"
             variant="ghost"
             onClick={handleSinglePng}
             disabled={snapshotting}
-            title="导出当前单卡 PNG"
+            title={t('导出当前单卡 PNG', 'Export card PNG')}
           >
             <Camera className="w-3.5 h-3.5" />
           </GlassButton>
@@ -177,7 +184,7 @@ export const CardEditorPanel: React.FC<CardEditorPanelProps> = ({
             size="xs"
             variant="ghost"
             onClick={() => duplicateCard(card.id)}
-            title="复制卡牌"
+            title={t('复制卡牌', 'Duplicate card')}
           >
             <Copy className="w-3.5 h-3.5" />
           </GlassButton>
@@ -185,7 +192,7 @@ export const CardEditorPanel: React.FC<CardEditorPanelProps> = ({
             size="xs"
             variant="ghost"
             onClick={() => deleteCard(card.id)}
-            title="删除卡牌"
+            title={t('删除卡牌', 'Delete card')}
             className="hover:!text-rose-400"
           >
             <Trash2 className="w-3.5 h-3.5" />
@@ -194,7 +201,7 @@ export const CardEditorPanel: React.FC<CardEditorPanelProps> = ({
             size="xs"
             variant="ghost"
             onClick={onClose}
-            title="收起编辑面板"
+            title={t('收起编辑面板', 'Close editor')}
           >
             <X className="w-4 h-4" />
           </GlassButton>
@@ -218,14 +225,17 @@ export const CardEditorPanel: React.FC<CardEditorPanelProps> = ({
               className="w-full h-auto"
             />
           </div>
-          <div className="w-full flex items-center justify-between px-3 py-2 rounded-2xl bg-white/[0.06] text-[11px] text-pink-200/75">
-            <span>拖动卡面元素调整全局排版，改动实时保存</span>
+          <div className="w-full flex items-center justify-between px-3 py-2 rounded-2xl bg-black/15 border border-[var(--cf-border)] text-[11px] opacity-80">
+            <span>
+              {t('拖动卡面元素调整全局排版，改动实时保存', 'Drag elements to adjust global layout')}
+            </span>
             <button
+              type="button"
               onClick={resetLayout}
-              className="inline-flex items-center gap-1 text-pink-400 hover:text-pink-300 cursor-pointer"
+              className="inline-flex items-center gap-1 text-[var(--cf-accent-1)] hover:underline cursor-pointer"
             >
               <RotateCcw className="w-3 h-3" />
-              重置
+              {t('重置', 'Reset')}
             </button>
           </div>
         </div>
@@ -235,7 +245,9 @@ export const CardEditorPanel: React.FC<CardEditorPanelProps> = ({
           {/* 1. Core Attributes */}
           <div className="grid grid-cols-2 gap-2.5">
             <div className="space-y-1">
-              <label className="text-[11px] text-pink-200/55">职业 / 类型</label>
+              <label className="text-[11px] opacity-65">
+                {t('职业 / 类型', 'Class / Type')}
+              </label>
               <select
                 value={card.classId}
                 onChange={(e) => updateCard(card.id, { classId: e.target.value })}
@@ -250,11 +262,12 @@ export const CardEditorPanel: React.FC<CardEditorPanelProps> = ({
             </div>
 
             <div className="space-y-1">
-              <label className="text-[11px] text-pink-200/55 flex items-center justify-between">
-                <span>品质</span>
+              <label className="text-[11px] opacity-65 flex items-center justify-between">
+                <span>{t('品质', 'Rarity')}</span>
                 <button
+                  type="button"
                   onClick={() => onOpenConfig('rarities')}
-                  className="text-[10px] text-pink-400 hover:underline cursor-pointer"
+                  className="text-[10px] text-[var(--cf-accent-1)] hover:underline cursor-pointer"
                 >
                   RGB({rarRgb.r},{rarRgb.g},{rarRgb.b})
                 </button>
@@ -282,18 +295,45 @@ export const CardEditorPanel: React.FC<CardEditorPanelProps> = ({
           {/* Numeric Fields Row */}
           <div className="grid grid-cols-4 gap-2">
             <div className="space-y-1">
-              <label className="text-[11px] text-pink-200/55 block text-center">费用</label>
+              <div className="flex items-center justify-center gap-1">
+                <label className="text-[11px] opacity-65">{t('费用', 'Cost')}</label>
+                <button
+                  type="button"
+                  onClick={() =>
+                    updateCard(card.id, {
+                      cost: Number.isFinite(card.cost) && card.cost >= 0 ? -1 : 1,
+                    })
+                  }
+                  title={t('切换为无费用 (—)', 'Toggle no-cost (—)')}
+                  className={`text-[9.5px] px-1 rounded border cursor-pointer ${
+                    !Number.isFinite(card.cost) || card.cost < 0
+                      ? 'liquid-active-chip border-transparent'
+                      : 'border-[var(--cf-border)] opacity-60 hover:opacity-100'
+                  }`}
+                >
+                  {t('无', '—')}
+                </button>
+              </div>
               <input
                 type="number"
-                value={card.cost}
-                onChange={(e) =>
-                  updateCard(card.id, { cost: Number(e.target.value) || 0 })
-                }
+                placeholder="—"
+                value={Number.isFinite(card.cost) && card.cost >= 0 ? card.cost : ''}
+                onChange={(e) => {
+                  const raw = e.target.value.trim();
+                  if (raw === '') {
+                    updateCard(card.id, { cost: -1 });
+                  } else {
+                    const num = Number(raw);
+                    if (Number.isFinite(num)) updateCard(card.id, { cost: num });
+                  }
+                }}
                 className="liquid-input w-full px-2 py-1.5 text-xs font-semibold rounded-xl text-center"
               />
             </div>
             <div className="space-y-1">
-              <label className="text-[11px] text-pink-200/55 block text-center">攻击</label>
+              <label className="text-[11px] opacity-65 block text-center">
+                {t('攻击', 'Attack')}
+              </label>
               <input
                 type="number"
                 placeholder="-"
@@ -303,7 +343,9 @@ export const CardEditorPanel: React.FC<CardEditorPanelProps> = ({
               />
             </div>
             <div className="space-y-1">
-              <label className="text-[11px] text-pink-200/55 block text-center">格挡</label>
+              <label className="text-[11px] opacity-65 block text-center">
+                {t('格挡', 'Block')}
+              </label>
               <input
                 type="number"
                 placeholder="-"
@@ -313,7 +355,9 @@ export const CardEditorPanel: React.FC<CardEditorPanelProps> = ({
               />
             </div>
             <div className="space-y-1">
-              <label className="text-[11px] text-pink-200/55 block text-center">治疗</label>
+              <label className="text-[11px] opacity-65 block text-center">
+                {t('治疗', 'Heal')}
+              </label>
               <input
                 type="number"
                 placeholder="-"
@@ -328,7 +372,7 @@ export const CardEditorPanel: React.FC<CardEditorPanelProps> = ({
             <div className="grid grid-cols-2 gap-2">
               {project.customFieldDefs.map((fld) => (
                 <div key={fld.id} className="space-y-1">
-                  <label className="text-[11px] text-pink-200/55 block truncate">
+                  <label className="text-[11px] opacity-65 block truncate">
                     {fld.name}
                   </label>
                   <input
@@ -356,30 +400,33 @@ export const CardEditorPanel: React.FC<CardEditorPanelProps> = ({
           <div className="flex items-center justify-between flex-wrap gap-2 pt-1">
             <div className="flex items-center flex-wrap gap-1">
               {card.variants && card.variants.length > 0 && (
-                <div className="inline-flex items-center p-0.5 rounded-full bg-white/[0.06] gap-0.5">
+                <div className="inline-flex items-center flex-wrap p-0.5 rounded-full bg-black/15 border border-[var(--cf-border)] gap-0.5">
                   {card.variants.map((v, idx) => {
                     const active = idx === activeVariantIdx;
                     return (
                       <div key={`${v.label}-${idx}`} className="relative flex items-center">
                         <button
+                          type="button"
                           onClick={() => setActiveVariant(card.id, idx)}
                           className={`relative z-10 px-2.5 py-1 text-[11px] rounded-full cursor-pointer transition-colors ${
-                            active ? 'text-white font-medium' : 'text-pink-200/55 hover:text-pink-100'
+                            active ? 'text-white font-semibold' : 'opacity-65 hover:opacity-100'
                           }`}
                         >
                           {active && (
                             <motion.span
                               layoutId={`var-pill-${card.id}`}
                               transition={IOS_SPRING}
-                              className="absolute inset-0 -z-10 rounded-full bg-pink-500/80 shadow-sm"
+                              className="absolute inset-0 -z-10 rounded-full liquid-btn-primary shadow-sm"
                             />
                           )}
-                          {v.label}
+                          {v.label || t(`形态${idx + 1}`, `Form ${idx + 1}`)}
                         </button>
                         {card.variants && card.variants.length > 1 && active && (
                           <button
+                            type="button"
                             onClick={() => removeVariantFromCard(card.id, idx)}
-                            className="relative z-10 -ml-1.5 mr-1 p-0.5 text-pink-100/80 hover:text-white cursor-pointer"
+                            title={t('删除此形态', 'Delete form')}
+                            className="relative z-10 -ml-1.5 mr-1 p-0.5 opacity-80 hover:opacity-100 cursor-pointer"
                           >
                             <X className="w-2.5 h-2.5" />
                           </button>
@@ -390,28 +437,57 @@ export const CardEditorPanel: React.FC<CardEditorPanelProps> = ({
                 </div>
               )}
 
-              {unusedForms.map((formName) => (
-                <button
-                  key={formName}
-                  onClick={() => addVariantToCard(card.id, formName)}
-                  className="px-2 py-1 text-[11px] rounded-full bg-white/[0.05] hover:bg-pink-400/18 text-pink-200/60 hover:text-pink-100 cursor-pointer"
+              {activeVariant && card.variants && card.variants.length > 1 && (
+                <select
+                  aria-label={t('更改当前形态所属标签', 'Change form label')}
+                  value={activeVariant.label}
+                  onChange={(e) =>
+                    updateVariantMeta(card.id, activeVariantIdx, {
+                      label: e.target.value,
+                    })
+                  }
+                  title={t('更改当前形态所属标签', 'Change form label')}
+                  className="liquid-input px-2 py-0.5 text-[11px] rounded-full cursor-pointer"
                 >
-                  + {formName}
-                </button>
-              ))}
+                  {!project.forms.includes(activeVariant.label) && (
+                    <option value={activeVariant.label}>
+                      {activeVariant.label}
+                    </option>
+                  )}
+                  {project.forms.map((formName) => (
+                    <option key={formName} value={formName}>
+                      {formName}
+                    </option>
+                  ))}
+                </select>
+              )}
+
+              {unusedForms
+                .filter((formName, idx) => variantCount > 0 || idx > 0)
+                .map((formName) => (
+                  <button
+                    key={formName}
+                    type="button"
+                    onClick={() => addVariantToCard(card.id, formName)}
+                    className="px-2 py-1 text-[11px] rounded-full bg-black/15 border border-[var(--cf-border)] opacity-75 hover:opacity-100 cursor-pointer transition-opacity"
+                  >
+                    + {formName}
+                  </button>
+                ))}
             </div>
 
             <div className="flex items-center gap-2">
               <button
+                type="button"
                 onClick={() => setSketchOpen((v) => !v)}
-                className={`inline-flex items-center gap-1 text-[11px] px-2 py-0.5 rounded-full cursor-pointer transition-colors ${
+                className={`inline-flex items-center gap-1 text-[11px] px-2.5 py-0.5 rounded-full cursor-pointer transition-colors border ${
                   sketchOpen
-                    ? 'bg-pink-500 text-white'
-                    : 'bg-pink-400/15 text-pink-200 hover:bg-pink-400/25'
+                    ? 'liquid-active-chip font-medium border-transparent'
+                    : 'bg-black/15 border-[var(--cf-border)] opacity-80 hover:opacity-100'
                 }`}
               >
                 <Paintbrush className="w-3 h-3" />
-                画板
+                {t('画板', 'Sketch')}
               </button>
               <input
                 ref={artInputRef}
@@ -421,24 +497,30 @@ export const CardEditorPanel: React.FC<CardEditorPanelProps> = ({
                 onChange={handleArtUpload}
               />
               <button
+                type="button"
                 onClick={() => artInputRef.current?.click()}
-                className="inline-flex items-center gap-1 text-[11px] text-pink-300/80 hover:text-pink-200 cursor-pointer"
+                className="inline-flex items-center gap-1 text-[11px] opacity-80 hover:opacity-100 text-[var(--cf-accent-1)] cursor-pointer"
               >
                 <ImagePlus className="w-3.5 h-3.5" />
-                {getCardDisplayArt(card) ? '换图' : '插图'}
+                {getCardDisplayArt(card) ? t('换图', 'Replace') : t('插图', 'Art')}
               </button>
               {getCardDisplayArt(card) && (
                 <button
+                  type="button"
                   onClick={() => {
-                    if (activeVariant && card.variants && card.variants.length > 1) {
-                      updateVariantMeta(card.id, activeVariantIdx, { art: '' });
+                    if (activeVariant && card.variants && card.variants.length > 0) {
+                      if (activeVariant.art) {
+                        updateVariantMeta(card.id, activeVariantIdx, { art: '' });
+                      } else {
+                        updateCard(card.id, { artDataUrl: undefined });
+                      }
                     } else {
                       updateCard(card.id, { artDataUrl: undefined });
                     }
                   }}
-                  className="text-[11px] text-pink-200/40 hover:text-rose-400 cursor-pointer"
+                  className="text-[11px] opacity-55 hover:text-rose-500 cursor-pointer"
                 >
-                  清除
+                  {t('清除', 'Clear')}
                 </button>
               )}
             </div>
@@ -457,26 +539,31 @@ export const CardEditorPanel: React.FC<CardEditorPanelProps> = ({
           {/* 3. Effect Segments */}
           <div className="space-y-2.5">
             <div className="flex items-center justify-between">
-              <span className="text-xs font-medium text-pink-200/70">效果词段</span>
+              <span className="text-xs font-medium opacity-75">
+                {t('效果词段', 'Effect Segments')}
+              </span>
               <div className="flex items-center gap-2 text-[11px]">
                 <button
+                  type="button"
                   onClick={() => appendConditionSegment(card.id, '')}
-                  className="px-2 py-0.5 rounded-full bg-amber-400/18 text-amber-200 hover:bg-amber-400/28 font-medium cursor-pointer transition-colors"
-                  title="添加条件判断：如果 [条件]，则 + 后续词条"
+                  className="px-2 py-0.5 rounded-full bg-amber-400/18 text-amber-300 hover:bg-amber-400/28 font-medium cursor-pointer transition-colors"
+                  title={t('添加条件判断：如果 [条件]，则 + 后续词条', 'Add IF condition')}
                 >
-                  + 如果 (IF)
+                  + {t('如果 (IF)', 'IF')}
                 </button>
                 <button
+                  type="button"
                   onClick={() => appendTextSegment(card.id, '')}
-                  className="text-pink-300/80 hover:text-pink-200 cursor-pointer"
+                  className="text-[var(--cf-accent-1)] opacity-85 hover:opacity-100 cursor-pointer"
                 >
-                  + 文本
+                  + {t('文本', 'Text')}
                 </button>
                 <button
+                  type="button"
                   onClick={() => onOpenConfig('effects')}
-                  className="text-pink-300/80 hover:text-pink-200 cursor-pointer"
+                  className="text-[var(--cf-accent-1)] opacity-85 hover:opacity-100 cursor-pointer"
                 >
-                  + 新增效果
+                  + {t('新增效果', 'New Effect')}
                 </button>
               </div>
             </div>
@@ -485,17 +572,18 @@ export const CardEditorPanel: React.FC<CardEditorPanelProps> = ({
               {project.effectTemplates.map((tpl) => (
                 <motion.button
                   key={tpl.id}
+                  type="button"
                   whileTap={{ scale: 0.94 }}
                   transition={IOS_BOUNCY}
                   onClick={() => appendEffectSegment(card.id, tpl)}
-                  className="px-2.5 py-1 text-[11px] rounded-full bg-pink-400/12 hover:bg-pink-400/24 text-pink-100 border border-pink-300/15 cursor-pointer transition-colors"
+                  className="px-2.5 py-1 text-[11px] rounded-full bg-black/15 hover:bg-[var(--cf-accent-1)]/15 border border-[var(--cf-border)] cursor-pointer transition-colors"
                 >
                   + {tpl.label}
                 </motion.button>
               ))}
             </div>
 
-            <div className="p-2.5 rounded-2xl bg-black/25 border border-pink-200/10 min-h-[64px] flex flex-wrap items-center gap-1.5 content-start">
+            <div className="p-2.5 rounded-2xl bg-black/20 border border-[var(--cf-border)] min-h-[64px] flex flex-wrap items-center gap-1.5 content-start">
               <AnimatePresence mode="popLayout">
                 {card.segments.map((seg) => {
                   const tpl = seg.templateId
@@ -512,13 +600,14 @@ export const CardEditorPanel: React.FC<CardEditorPanelProps> = ({
                       transition={IOS_SPRING}
                       className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs max-w-full ${
                         seg.kind === 'condition'
-                          ? 'bg-amber-400/16 border border-amber-300/35 text-amber-100'
-                          : 'bg-white/[0.08] border border-pink-200/15 text-pink-50'
+                          ? 'bg-amber-400/16 border border-amber-400/35 text-amber-100'
+                          : 'bg-black/20 border border-[var(--cf-border)]'
                       }`}
                     >
                       {seg.kind === 'condition' ? (
                         <>
                           <button
+                            type="button"
                             onClick={() => {
                               const cur = seg.conditionPrefix ?? '如果';
                               const next =
@@ -528,8 +617,8 @@ export const CardEditorPanel: React.FC<CardEditorPanelProps> = ({
                                 ];
                               updateSegment(card.id, seg.id, { conditionPrefix: next });
                             }}
-                            className="font-bold text-amber-300 hover:text-white cursor-pointer"
-                            title="点击切换：如果 / 若 / 当"
+                            className="font-bold text-amber-300 hover:opacity-80 cursor-pointer"
+                            title={t('点击切换：如果 / 若 / 当', 'Cycle prefix')}
                           >
                             {seg.conditionPrefix ?? '如果'}
                           </button>
@@ -540,10 +629,11 @@ export const CardEditorPanel: React.FC<CardEditorPanelProps> = ({
                                 conditionText: e.target.value,
                               })
                             }
-                            placeholder="输入判断条件..."
-                            className="bg-black/25 px-2 py-0.5 rounded-full outline-none text-xs text-amber-50 placeholder:text-amber-200/40 min-w-[96px] max-w-[180px] focus:ring-1 focus:ring-amber-300/60"
+                            placeholder={t('输入判断条件...', 'Condition...')}
+                            className="bg-black/20 px-2 py-0.5 rounded-full outline-none text-xs text-amber-50 min-w-[96px] max-w-[180px] focus:ring-1 focus:ring-amber-400/60"
                           />
                           <button
+                            type="button"
                             onClick={() => {
                               const cur = seg.thenKeyword ?? '，则';
                               const next =
@@ -552,8 +642,8 @@ export const CardEditorPanel: React.FC<CardEditorPanelProps> = ({
                                 ];
                               updateSegment(card.id, seg.id, { thenKeyword: next });
                             }}
-                            className="font-bold text-amber-300 hover:text-white cursor-pointer"
-                            title="点击切换：，则 / 时， / ："
+                            className="font-bold text-amber-300 hover:opacity-80 cursor-pointer"
+                            title={t('点击切换：，则 / 时， / ：', 'Cycle connector')}
                           >
                             {seg.thenKeyword ?? '，则'}
                           </button>
@@ -570,7 +660,7 @@ export const CardEditorPanel: React.FC<CardEditorPanelProps> = ({
                                   value: Number(e.target.value),
                                 })
                               }
-                              className="w-10 px-1 bg-pink-500/25 text-pink-100 font-bold text-center rounded-md outline-none focus:ring-1 focus:ring-pink-400"
+                              className="w-10 px-1 bg-[var(--cf-accent-1)]/20 text-[var(--cf-accent-1)] font-bold text-center rounded-md outline-none focus:ring-1 focus:ring-[var(--cf-accent-1)]"
                             />
                             <span>{tpl.template.split('{n}')[1] ?? ''}</span>
                           </span>
@@ -583,28 +673,30 @@ export const CardEditorPanel: React.FC<CardEditorPanelProps> = ({
                           onChange={(e) =>
                             updateSegment(card.id, seg.id, { text: e.target.value })
                           }
-                          placeholder="输入文本..."
-                          className="bg-transparent outline-none text-xs text-pink-50 min-w-[110px] max-w-[220px]"
+                          placeholder={t('输入文本...', 'Enter text...')}
+                          className="bg-transparent outline-none text-xs min-w-[110px] max-w-[220px]"
                         />
                       )}
 
                       {seg.kind !== 'condition' && (
                         <button
+                          type="button"
                           onClick={() =>
                             updateSegment(card.id, seg.id, {
                               separator: cycleSep(seg.separator),
                             })
                           }
-                          className="px-0.5 text-[11px] font-bold text-pink-300 hover:text-white cursor-pointer"
-                          title="点击切换标点"
+                          className="px-0.5 text-[11px] font-bold text-[var(--cf-accent-1)] hover:opacity-75 cursor-pointer"
+                          title={t('点击切换标点', 'Cycle separator')}
                         >
                           {seg.separator || '·'}
                         </button>
                       )}
 
                       <button
+                        type="button"
                         onClick={() => removeSegment(card.id, seg.id)}
-                        className="text-pink-200/45 hover:text-rose-400 cursor-pointer"
+                        className="opacity-55 hover:text-rose-500 hover:opacity-100 cursor-pointer"
                       >
                         <X className="w-3 h-3" />
                       </button>
@@ -614,14 +706,14 @@ export const CardEditorPanel: React.FC<CardEditorPanelProps> = ({
               </AnimatePresence>
 
               {card.segments.length === 0 && (
-                <span className="text-[11px] text-pink-200/35 px-1">
-                  点击上方效果词段或条件按钮组合描述
+                <span className="text-[11px] opacity-45 px-1">
+                  {t('点击上方效果词段或条件按钮组合描述', 'Click segments above to build card text')}
                 </span>
               )}
             </div>
 
             {renderedDesc && (
-              <div className="px-3 py-2 rounded-2xl bg-pink-500/[0.06] text-xs text-pink-100/85 leading-relaxed whitespace-pre-wrap">
+              <div className="px-3 py-2 rounded-2xl bg-[var(--cf-accent-1)]/10 border border-[var(--cf-accent-1)]/20 text-xs leading-relaxed whitespace-pre-wrap">
                 {renderedDesc}
               </div>
             )}
@@ -630,18 +722,22 @@ export const CardEditorPanel: React.FC<CardEditorPanelProps> = ({
           {/* 3.5. Quick Keywords Bar */}
           <div className="space-y-2">
             <div className="flex items-center justify-between">
-              <span className="text-xs font-medium text-pink-200/70">关键词</span>
+              <span className="text-xs font-medium opacity-75">
+                {t('关键词', 'Keywords')}
+              </span>
               <button
+                type="button"
                 onClick={() => onOpenConfig('keywords')}
-                className="text-[11px] text-pink-300/80 hover:text-pink-200 cursor-pointer"
+                className="text-[11px] text-[var(--cf-accent-1)] opacity-85 hover:opacity-100 cursor-pointer"
               >
-                + 新增 / 管理关键词
+                + {t('新增 / 管理关键词', 'Manage Keywords')}
               </button>
             </div>
             <div className="flex flex-wrap gap-1.5">
               {project.keywords.map((kw) => (
                 <motion.button
                   key={kw.id}
+                  type="button"
                   whileTap={{ scale: 0.94 }}
                   transition={IOS_BOUNCY}
                   onClick={() => {
@@ -649,7 +745,7 @@ export const CardEditorPanel: React.FC<CardEditorPanelProps> = ({
                     addTagToCard(card.id, kw.name);
                   }}
                   title={kw.description || kw.name}
-                  className="inline-flex items-center gap-1.5 px-2.5 py-1 text-[11px] rounded-full bg-white/[0.06] hover:bg-white/[0.12] border border-[var(--cf-border)] cursor-pointer transition-colors"
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1 text-[11px] rounded-full bg-black/15 hover:bg-black/25 border border-[var(--cf-border)] cursor-pointer transition-colors"
                 >
                   <span
                     className="w-2 h-2 rounded-full shrink-0"
@@ -660,10 +756,11 @@ export const CardEditorPanel: React.FC<CardEditorPanelProps> = ({
               ))}
               {project.keywords.length === 0 && (
                 <button
+                  type="button"
                   onClick={() => onOpenConfig('keywords')}
                   className="text-[11px] opacity-55 hover:opacity-100 cursor-pointer"
                 >
-                  点击添加自定义关键词
+                  {t('点击添加自定义关键词', 'Click to add keywords')}
                 </button>
               )}
             </div>
@@ -674,12 +771,13 @@ export const CardEditorPanel: React.FC<CardEditorPanelProps> = ({
             {card.tags.map((tag) => (
               <span
                 key={tag}
-                className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] bg-pink-400/15 text-pink-200"
+                className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] bg-[var(--cf-accent-1)]/15 border border-[var(--cf-accent-1)]/25"
               >
                 #{tag}
                 <button
+                  type="button"
                   onClick={() => removeTagFromCard(card.id, tag)}
-                  className="text-pink-200/50 hover:text-white cursor-pointer"
+                  className="opacity-60 hover:text-rose-500 hover:opacity-100 cursor-pointer"
                 >
                   <X className="w-2.5 h-2.5" />
                 </button>
@@ -697,8 +795,8 @@ export const CardEditorPanel: React.FC<CardEditorPanelProps> = ({
               <input
                 value={tagInput}
                 onChange={(e) => setTagInput(e.target.value)}
-                placeholder="+ Tag 回车"
-                className="bg-transparent text-xs text-pink-100 placeholder:text-pink-200/35 outline-none px-1.5 py-0.5 w-28"
+                placeholder={t('+ Tag 回车', '+ Tag Enter')}
+                className="bg-transparent text-xs placeholder:opacity-40 outline-none px-1.5 py-0.5 w-28"
               />
             </form>
           </div>

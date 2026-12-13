@@ -118,21 +118,21 @@ export function exportProjectMarkdown(project: ProjectData, cards: CardItem[]) {
   );
 
   for (const card of cards) {
-    const cls = classMap.get(card.classId)?.name ?? '-';
+    const cls = mdCell(classMap.get(card.classId)?.name ?? '-');
     const rar = rarityMap.get(card.rarityId);
     const rarStr = rar
-      ? `${rar.name} \`rgb(${rar.rgb.r},${rar.rgb.g},${rar.rgb.b})\``
+      ? `${mdCell(rar.name)} \`rgb(${rar.rgb.r},${rar.rgb.g},${rar.rgb.b})\``
       : '-';
-    const desc = renderCardDescription(card, project.effectTemplates)
-      .replace(/\r?\n/g, '<br/>')
-      .replace(/\|/g, '\\|');
-    const tags = card.tags.map((t) => `\`#${t}\``).join(' ') || '-';
+    const desc = mdCell(renderCardDescription(card, project.effectTemplates));
+    const tags = card.tags.map((t) => `\`#${mdCell(t)}\``).join(' ') || '-';
     const customVals = project.customFieldDefs.map((f) =>
-      String(card.customFields[f.id] ?? '')
+      mdCell(String(card.customFields[f.id] ?? ''))
     );
+    const costStr =
+      !Number.isFinite(card.cost) || card.cost < 0 ? '—' : String(card.cost);
 
     lines.push(
-      `| **${card.name}** | ${cls} | ${rarStr} | ${card.cost} | ${card.attack ?? '-'} | ${
+      `| **${mdCell(card.name)}** | ${cls} | ${rarStr} | ${costStr} | ${card.attack ?? '-'} | ${
         card.block ?? '-'
       } | ${card.heal ?? '-'} | ${tags} | ${desc} |${
         customVals.length ? ` ${customVals.join(' | ')} |` : ''
@@ -333,7 +333,7 @@ export async function exportProjectExcel(project: ProjectData, cards: CardItem[]
       className: cls?.name ?? '',
       rarityName: rar?.name ?? '',
       rarityRgb: rar ? `rgb(${rar.rgb.r},${rar.rgb.g},${rar.rgb.b})` : '',
-      cost: card.cost,
+      cost: !Number.isFinite(card.cost) || card.cost < 0 ? '—' : card.cost,
       attack: card.attack ?? '',
       block: card.block ?? '',
       heal: card.heal ?? '',

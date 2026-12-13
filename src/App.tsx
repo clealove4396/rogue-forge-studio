@@ -7,22 +7,24 @@ import {
   Download,
   Gem,
   Layers,
-  LayoutGrid,
-  List,
-  Plus,
-  Search,
   Settings,
   Skull,
   Sparkles,
   Upload,
-  X,
 } from 'lucide-react';
 import {
-  type GridCols,
+  type CostFilterKey,
+  type SecondarySortBy,
   type SortBy,
   useCardStore,
 } from './store/useCardStore';
-import { renderCardDescription, StudioModule } from './types/card';
+import {
+  type CardItem,
+  type EffectTemplate,
+  renderCardDescription,
+  renderSegmentsText,
+  StudioModule,
+} from './types/card';
 import { useI18n } from './utils/i18n';
 import {
   GlassButton,
@@ -31,6 +33,7 @@ import {
   IOS_SPRING,
   LiquidGlassSvgDefs,
 } from './components/LiquidGlass';
+import { CardFilterBar, type TermEntry } from './components/CardFilterBar';
 import { CardGalleryGrid } from './components/CardGalleryGrid';
 import { CardEditorPanel } from './components/CardEditorPanel';
 import { EventsWorkspace } from './components/EventsWorkspace';
@@ -75,14 +78,6 @@ function readGuideSeen(): boolean {
   }
 }
 
-const COL_OPTIONS: Array<{ value: GridCols; zh: string; en: string }> = [
-  { value: 'auto', zh: '自动', en: 'Auto' },
-  { value: 3, zh: '3列', en: '3C' },
-  { value: 4, zh: '4列', en: '4C' },
-  { value: 5, zh: '5列', en: '5C' },
-  { value: 6, zh: '6列', en: '6C' },
-];
-
 const MODULES: Array<{
   id: StudioModule;
   zh: string;
@@ -112,23 +107,17 @@ export default function App() {
     searchQuery,
     filterClassId,
     filterRarityId,
+    filterCosts,
     filterTags,
     tagFilterMode,
     sortBy,
+    secondarySortBy,
     hydrate,
     setActiveModule,
-    setViewMode,
-    setGridCols,
     setProjectName,
     importProjectJson,
     selectCard,
     addCard,
-    setSearchQuery,
-    setFilterClassId,
-    setFilterRarityId,
-    toggleFilterTag,
-    clearFilters,
-    setSortBy,
     undo,
     redo,
   } = useCardStore();
@@ -186,9 +175,19 @@ export default function App() {
           autoSync: true,
           onlineCount: meta.onlineCount ?? 1,
         });
-        showToast(`云端房间 ${meta.code} 已创建`);
+        showToast(
+          useCardStore.getState().lang === 'en'
+            ? `Cloud room ${meta.code} created`
+            : `云端房间 ${meta.code} 已创建`
+        );
       } catch (err) {
-        setCloudError(err instanceof Error ? err.message : '创建房间失败');
+        setCloudError(
+          err instanceof Error
+            ? err.message
+            : useCardStore.getState().lang === 'en'
+              ? 'Failed to create room'
+              : '创建房间失败'
+        );
       } finally {
         setCloudSyncing(false);
       }
@@ -216,9 +215,19 @@ export default function App() {
           onlineCount: full.onlineCount ?? 1,
         });
         setGuideOpen(false);
-        showToast(`已加入房间 ${full.code}（v${full.version}）`);
+        showToast(
+          useCardStore.getState().lang === 'en'
+            ? `Joined room ${full.code} (v${full.version})`
+            : `已加入房间 ${full.code}（v${full.version}）`
+        );
       } catch (err) {
-        setCloudError(err instanceof Error ? err.message : '加入房间失败');
+        setCloudError(
+          err instanceof Error
+            ? err.message
+            : useCardStore.getState().lang === 'en'
+              ? 'Failed to join room'
+              : '加入房间失败'
+        );
       } finally {
         setCloudSyncing(false);
       }
@@ -244,9 +253,19 @@ export default function App() {
         updatedAt: full.updatedAt,
         onlineCount: full.onlineCount ?? roomSession.onlineCount ?? 1,
       });
-      showToast(`已拉取云端最新版本 (v${full.version})`);
+      showToast(
+        useCardStore.getState().lang === 'en'
+          ? `Pulled latest cloud snapshot (v${full.version})`
+          : `已拉取云端最新版本 (v${full.version})`
+      );
     } catch (err) {
-      setCloudError(err instanceof Error ? err.message : '拉取失败');
+      setCloudError(
+        err instanceof Error
+          ? err.message
+          : useCardStore.getState().lang === 'en'
+            ? 'Pull failed'
+            : '拉取失败'
+      );
     } finally {
       setCloudSyncing(false);
     }
@@ -273,9 +292,19 @@ export default function App() {
           updatedAt: meta.updatedAt,
           onlineCount: meta.onlineCount ?? roomSession.onlineCount ?? 1,
         });
-        showToast(`已推送到云端 (v${meta.version})`);
+        showToast(
+          useCardStore.getState().lang === 'en'
+            ? `Pushed to cloud (v${meta.version})`
+            : `已推送到云端 (v${meta.version})`
+        );
       } catch (err) {
-        setCloudError(err instanceof Error ? err.message : '推送失败');
+        setCloudError(
+          err instanceof Error
+            ? err.message
+            : useCardStore.getState().lang === 'en'
+              ? 'Push failed'
+              : '推送失败'
+        );
       } finally {
         setCloudSyncing(false);
       }
@@ -323,7 +352,13 @@ export default function App() {
           onlineCount: meta.onlineCount ?? roomSession.onlineCount ?? 1,
         });
       } catch (err) {
-        setCloudError(err instanceof Error ? err.message : '自动同步冲突');
+        setCloudError(
+          err instanceof Error
+            ? err.message
+            : useCardStore.getState().lang === 'en'
+              ? 'Auto-sync conflict'
+              : '自动同步冲突'
+        );
       } finally {
         setCloudSyncing(false);
       }
@@ -366,7 +401,11 @@ export default function App() {
             onlineCount: full.onlineCount ?? meta.onlineCount ?? 1,
           });
           setCloudError(null);
-          showToast(`已同步协作者更新 (v${full.version})`);
+          showToast(
+            useCardStore.getState().lang === 'en'
+              ? `Synced collaborator update (v${full.version})`
+              : `已同步协作者更新 (v${full.version})`
+          );
         } else if (
           typeof meta.onlineCount === 'number' &&
           meta.onlineCount !== roomSession.onlineCount
@@ -414,49 +453,150 @@ export default function App() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [undo, redo]);
 
-  const allTags = useMemo(() => {
-    const set = new Set<string>();
-    for (const c of project.cards) {
-      for (const t of c.tags) set.add(t);
+  const allTerms = useMemo<TermEntry[]>(() => {
+    const map = new Map<string, string | undefined>();
+    for (const kw of project.keywords) {
+      const name = kw.name.trim();
+      if (name) map.set(name, kw.description || undefined);
     }
-    return Array.from(set).sort((a, b) => a.localeCompare(b, 'zh-CN'));
-  }, [project.cards]);
+    for (const c of project.cards) {
+      for (const tg of c.tags) {
+        const clean = tg.trim();
+        if (clean && !map.has(clean)) map.set(clean, undefined);
+      }
+    }
+    return Array.from(map.entries())
+      .map(([name, desc]) => ({ name, desc }))
+      .sort((a, b) => a.name.localeCompare(b.name, 'zh-CN'));
+  }, [project.keywords, project.cards]);
 
   const rarityOrder = useMemo(
     () => new Map(project.rarities.map((r, i) => [r.id, i])),
     [project.rarities]
   );
 
+  const cardOrderMap = useMemo(
+    () => new Map(project.cards.map((c, i) => [c.id, i])),
+    [project.cards]
+  );
+
   const filteredCards = useMemo(() => {
+    const getCardCostKey = (card: CardItem): CostFilterKey => {
+      if (!Number.isFinite(card.cost) || card.cost < 0) {
+        return 'none';
+      }
+      const floored = Math.floor(card.cost);
+      return floored >= 5 ? '5+' : (String(floored) as CostFilterKey);
+    };
+
+    const getCardAllText = (
+      card: CardItem,
+      templates: EffectTemplate[]
+    ): string => {
+      const activeDesc = renderCardDescription(card, templates);
+      const variantTexts = (card.variants ?? []).map((v) => {
+        const segText =
+          v.segments && v.segments.length > 0
+            ? renderSegmentsText(v.segments, templates)
+            : '';
+        return `${v.label ?? ''} ${v.text ?? ''} ${segText}`;
+      });
+      return `${activeDesc} ${variantTexts.join(' ')}`.toLowerCase();
+    };
+
+    const compareByKey = (
+      a: CardItem,
+      b: CardItem,
+      key: SortBy | SecondarySortBy
+    ): number => {
+      if (key === 'none') return 0;
+      if (key === 'default') {
+        return (cardOrderMap.get(a.id) ?? 0) - (cardOrderMap.get(b.id) ?? 0);
+      }
+      if (key === 'updated') return b.updatedAt - a.updatedAt;
+      if (key === 'cost-asc' || key === 'cost-desc') {
+        const va = Number.isFinite(a.cost) && a.cost >= 0 ? a.cost : null;
+        const vb = Number.isFinite(b.cost) && b.cost >= 0 ? b.cost : null;
+        if (va === null && vb === null) return 0;
+        if (va === null) return 1;
+        if (vb === null) return -1;
+        return key === 'cost-asc' ? va - vb : vb - va;
+      }
+      if (key === 'attack-desc') {
+        const va =
+          a.attack !== null && a.attack !== undefined && Number.isFinite(a.attack)
+            ? a.attack
+            : null;
+        const vb =
+          b.attack !== null && b.attack !== undefined && Number.isFinite(b.attack)
+            ? b.attack
+            : null;
+        if (va === null && vb === null) return 0;
+        if (va === null) return 1;
+        if (vb === null) return -1;
+        return vb - va;
+      }
+      if (key === 'rarity-asc' || key === 'rarity-desc') {
+        const ra = rarityOrder.get(a.rarityId) ?? 0;
+        const rb = rarityOrder.get(b.rarityId) ?? 0;
+        return key === 'rarity-asc' ? ra - rb : rb - ra;
+      }
+      if (key === 'name') {
+        return a.name.localeCompare(b.name, 'zh-CN');
+      }
+      return 0;
+    };
+
     const q = searchQuery.trim().toLowerCase();
     const list = project.cards.filter((card) => {
       if (filterClassId !== 'all' && card.classId !== filterClassId) return false;
       if (filterRarityId !== 'all' && card.rarityId !== filterRarityId) return false;
-      if (filterTags.length > 0) {
-        const matchTags =
-          tagFilterMode === 'AND'
-            ? filterTags.every((t) => card.tags.includes(t))
-            : filterTags.some((t) => card.tags.includes(t));
-        if (!matchTags) return false;
+      if (filterCosts.length > 0 && !filterCosts.includes(getCardCostKey(card))) {
+        return false;
       }
+
+      const allText =
+        q || filterTags.length > 0
+          ? getCardAllText(card, project.effectTemplates)
+          : '';
+
+      if (filterTags.length > 0) {
+        const matchesTerm = (term: string) => {
+          const normTerm = term.trim().toLowerCase();
+          return (
+            card.tags.some((tg) => tg.trim().toLowerCase() === normTerm) ||
+            allText.includes(normTerm)
+          );
+        };
+        const ok =
+          tagFilterMode === 'AND'
+            ? filterTags.every(matchesTerm)
+            : filterTags.some(matchesTerm);
+        if (!ok) return false;
+      }
+
       if (q) {
-        const desc = renderCardDescription(card, project.effectTemplates).toLowerCase();
         const inName = card.name.toLowerCase().includes(q);
-        const inTags = card.tags.some((t) => t.toLowerCase().includes(q));
-        if (!inName && !desc.includes(q) && !inTags) return false;
+        const inTags = card.tags.some((tg) => tg.toLowerCase().includes(q));
+        if (!inName && !allText.includes(q) && !inTags) return false;
       }
       return true;
     });
 
+    if (sortBy === 'default' && secondarySortBy === 'none') {
+      return list;
+    }
+
     return [...list].sort((a, b) => {
-      if (sortBy === 'cost-asc') return a.cost - b.cost;
-      if (sortBy === 'cost-desc') return b.cost - a.cost;
-      if (sortBy === 'attack-desc') return (b.attack ?? -1) - (a.attack ?? -1);
-      if (sortBy === 'rarity') {
-        return (rarityOrder.get(b.rarityId) ?? 0) - (rarityOrder.get(a.rarityId) ?? 0);
+      if (sortBy !== 'default') {
+        const primary = compareByKey(a, b, sortBy);
+        if (primary !== 0) return primary;
       }
-      if (sortBy === 'name') return a.name.localeCompare(b.name, 'zh-CN');
-      return b.updatedAt - a.updatedAt;
+      if (secondarySortBy !== 'none') {
+        const secondary = compareByKey(a, b, secondarySortBy);
+        if (secondary !== 0) return secondary;
+      }
+      return (cardOrderMap.get(a.id) ?? 0) - (cardOrderMap.get(b.id) ?? 0);
     });
   }, [
     project.cards,
@@ -464,10 +604,13 @@ export default function App() {
     searchQuery,
     filterClassId,
     filterRarityId,
+    filterCosts,
     filterTags,
     tagFilterMode,
     sortBy,
+    secondarySortBy,
     rarityOrder,
+    cardOrderMap,
   ]);
 
   const selectedCard = useMemo(
@@ -481,17 +624,13 @@ export default function App() {
       const parsed = JSON.parse(text);
       const res = importProjectJson(parsed);
       setEditorOpen(false);
-      showToast(`已导入 ${res.count} 张卡牌及项目数据`);
+      showToast(
+        t(`已导入 ${res.count} 张卡牌及项目数据`, `Imported ${res.count} cards & project`)
+      );
     } catch {
-      showToast('JSON 解析失败，请检查文件格式');
+      showToast(t('JSON 解析失败，请检查文件格式', 'Invalid JSON file'));
     }
   };
-
-  const hasFilters =
-    searchQuery.trim() !== '' ||
-    filterClassId !== 'all' ||
-    filterRarityId !== 'all' ||
-    filterTags.length > 0;
 
   const savedTime = lastSavedAt
     ? new Date(lastSavedAt).toLocaleTimeString('zh-CN', {
@@ -556,11 +695,15 @@ export default function App() {
               value={project.projectName}
               onChange={(e) => setProjectName(e.target.value)}
               className="bg-transparent font-semibold text-sm outline-none border-b border-transparent focus:border-[var(--cf-accent-1)] w-28 sm:w-36 truncate"
-              title="修改项目名称"
+              title={t('修改项目名称', 'Edit project name')}
             />
             <span
               className="hidden xl:inline-flex items-center gap-1.5 text-[11px] opacity-60"
-              title={savedTime ? `上次自动保存：${savedTime}` : '实时自动保存'}
+              title={
+                savedTime
+                  ? t(`上次自动保存：${savedTime}`, `Last auto-saved: ${savedTime}`)
+                  : t('实时自动保存', 'Real-time auto-save')
+              }
             >
               <span
                 className={`w-1.5 h-1.5 rounded-full ${
@@ -695,151 +838,15 @@ export default function App() {
 
         {/* Card Module Sub-bar (only when on Cards module) */}
         {activeModule === 'cards' && (
-          <div className="flex items-center flex-wrap gap-2 px-1">
-            <div className="relative w-40 sm:w-48">
-              <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 opacity-45" />
-              <input
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="搜索卡牌..."
-                className="liquid-input w-full pl-8 pr-7 py-1 text-xs rounded-full"
-              />
-              {searchQuery && (
-                <button
-                  onClick={() => setSearchQuery('')}
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 opacity-55 hover:opacity-100 cursor-pointer"
-                >
-                  <X className="w-3 h-3" />
-                </button>
-              )}
-            </div>
-
-            <select
-              value={filterClassId}
-              onChange={(e) => setFilterClassId(e.target.value)}
-              className="liquid-input text-xs px-2.5 py-1 rounded-full cursor-pointer"
-            >
-              <option value="all">全部职业</option>
-              {project.classes.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.name}
-                </option>
-              ))}
-            </select>
-
-            <select
-              value={filterRarityId}
-              onChange={(e) => setFilterRarityId(e.target.value)}
-              className="liquid-input text-xs px-2.5 py-1 rounded-full cursor-pointer"
-            >
-              <option value="all">全部品质</option>
-              {project.rarities.map((r) => (
-                <option key={r.id} value={r.id}>
-                  {r.name}
-                </option>
-              ))}
-            </select>
-
-            <select
-              value={sortBy}
-              onChange={(e) => setSortBy(e.target.value as SortBy)}
-              className="liquid-input text-xs px-2.5 py-1 rounded-full cursor-pointer"
-            >
-              <option value="updated">最近编辑</option>
-              <option value="cost-asc">费用升序</option>
-              <option value="cost-desc">费用降序</option>
-              <option value="attack-desc">攻击降序</option>
-              <option value="rarity">按品质</option>
-              <option value="name">按名称</option>
-            </select>
-
-            {allTags.length > 0 && (
-              <div className="flex items-center gap-1 flex-wrap">
-                {allTags.slice(0, 8).map((tag) => {
-                  const active = filterTags.includes(tag);
-                  return (
-                    <button
-                      key={tag}
-                      onClick={() => toggleFilterTag(tag)}
-                      className={`px-2.5 py-0.5 text-[11px] rounded-full cursor-pointer transition-colors ${
-                        active
-                          ? 'liquid-active-chip shadow-sm'
-                          : 'bg-white/[0.06] opacity-70 hover:opacity-100'
-                      }`}
-                    >
-                      #{tag}
-                    </button>
-                  );
-                })}
-                {hasFilters && (
-                  <button
-                    onClick={clearFilters}
-                    className="text-[11px] text-rose-400 hover:underline px-1.5 cursor-pointer"
-                  >
-                    重置
-                  </button>
-                )}
-              </div>
-            )}
-
-            <div className="ml-auto flex items-center gap-2">
-              {viewMode === 'grid' && (
-                <div className="hidden md:inline-flex items-center p-0.5 rounded-full bg-black/15 border border-[var(--cf-border)] text-[11px]">
-                  {COL_OPTIONS.map((opt) => {
-                    const active = gridCols === opt.value;
-                    return (
-                      <button
-                        key={String(opt.value)}
-                        onClick={() => setGridCols(opt.value)}
-                        className={`px-2 py-0.5 rounded-full cursor-pointer transition-colors ${
-                          active ? 'liquid-active-chip font-medium' : 'opacity-65 hover:opacity-100'
-                        }`}
-                      >
-                        {t(opt.zh, opt.en)}
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
-
-              <div className="inline-flex items-center p-0.5 rounded-full bg-black/15 border border-[var(--cf-border)]">
-                <button
-                  onClick={() => setViewMode('grid')}
-                  title="卡面网格视图"
-                  className={`p-1.5 rounded-full cursor-pointer transition-colors ${
-                    viewMode === 'grid'
-                      ? 'liquid-active-chip'
-                      : 'opacity-60 hover:opacity-100'
-                  }`}
-                >
-                  <LayoutGrid className="w-3.5 h-3.5" />
-                </button>
-                <button
-                  onClick={() => setViewMode('list')}
-                  title="紧凑列表视图"
-                  className={`p-1.5 rounded-full cursor-pointer transition-colors ${
-                    viewMode === 'list'
-                      ? 'liquid-active-chip'
-                      : 'opacity-60 hover:opacity-100'
-                  }`}
-                >
-                  <List className="w-3.5 h-3.5" />
-                </button>
-              </div>
-
-              <GlassButton
-                size="xs"
-                variant="primary"
-                onClick={() => {
-                  addCard();
-                  setEditorOpen(true);
-                }}
-              >
-                <Plus className="w-3.5 h-3.5" />
-                {t('新建卡牌', 'New Card')}
-              </GlassButton>
-            </div>
-          </div>
+          <CardFilterBar
+            allTerms={allTerms}
+            totalCount={project.cards.length}
+            filteredCount={filteredCards.length}
+            onAddCard={() => {
+              addCard();
+              setEditorOpen(true);
+            }}
+          />
         )}
       </header>
 
@@ -854,6 +861,7 @@ export default function App() {
             <div className="flex-1 min-w-0 h-full">
               <CardGalleryGrid
                 cards={filteredCards}
+                totalCount={project.cards.length}
                 selectedCardId={editorOpen ? selectedCardId : null}
                 viewMode={viewMode}
                 gridCols={gridCols}
@@ -865,6 +873,7 @@ export default function App() {
                   addCard();
                   setEditorOpen(true);
                 }}
+                onResetFilters={() => useCardStore.getState().clearFilters()}
               />
             </div>
 

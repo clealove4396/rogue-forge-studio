@@ -182,14 +182,21 @@ export function convertLegacyToProject(
       }
     }
 
-    const parsedCost = Number(lc.cost);
+    const rawCostStr = lc.cost === undefined || lc.cost === null ? '' : String(lc.cost).trim();
+    const isNoCost =
+      rawCostStr === '' ||
+      rawCostStr === '—' ||
+      rawCostStr === '-' ||
+      rawCostStr.toLowerCase() === 'none' ||
+      rawCostStr === '无';
+    const parsedCost = isNoCost ? -1 : Number(rawCostStr);
     const activeSegs = variants[curIdx]?.segments ?? [];
 
     return {
       id: lc.id || `card-imp-${idx}-${now.toString(36)}`,
       name: lc.name || '未命名卡牌',
       nameColor: lc.nameColor,
-      cost: Number.isFinite(parsedCost) ? parsedCost : 0,
+      cost: !isNoCost && Number.isFinite(parsedCost) ? parsedCost : -1,
       attack,
       block,
       heal,
@@ -271,7 +278,7 @@ export function convertProjectToLegacy(
         nameColor: card.nameColor ?? '#f4e8cd',
         type: cls?.name ?? '技能',
         grade: rar?.name ?? '白',
-        cost: String(card.cost),
+        cost: !Number.isFinite(card.cost) || card.cost < 0 ? '—' : String(card.cost),
         cur: card.activeVariantIndex ?? 0,
         art: card.artDataUrl ?? '',
         variants,

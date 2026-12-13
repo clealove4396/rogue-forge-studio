@@ -249,11 +249,13 @@
 }
 
 [data-theme="frost"] .text-pink-200\/55,
+[data-theme="frost"] .text-pink-200\/50,
 [data-theme="frost"] .text-pink-200\/45,
 [data-theme="frost"] .text-pink-200\/40,
 [data-theme="frost"] .text-pink-200\/35,
 [data-theme="frost"] .text-pink-200\/60,
 [data-theme="purewhite"] .text-pink-200\/55,
+[data-theme="purewhite"] .text-pink-200\/50,
 [data-theme="purewhite"] .text-pink-200\/45,
 [data-theme="purewhite"] .text-pink-200\/40,
 [data-theme="purewhite"] .text-pink-200\/35,
@@ -263,8 +265,10 @@
 
 [data-theme="frost"] .text-rose-200,
 [data-theme="frost"] .text-rose-300,
+[data-theme="frost"] .text-rose-400,
 [data-theme="purewhite"] .text-rose-200,
-[data-theme="purewhite"] .text-rose-300 {
+[data-theme="purewhite"] .text-rose-300,
+[data-theme="purewhite"] .text-rose-400 {
   color: #be123c !important;
 }
 

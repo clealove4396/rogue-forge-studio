@@ -33,12 +33,17 @@ import {
 
 export type SaveStatus = 'loading' | 'saving' | 'saved' | 'error';
 export type SortBy =
+  | 'default'
   | 'updated'
   | 'cost-asc'
   | 'cost-desc'
   | 'attack-desc'
-  | 'rarity'
+  | 'rarity-asc'
+  | 'rarity-desc'
   | 'name';
+export type SecondarySortBy = 'none' | SortBy;
+export type CostFilterKey = '0' | '1' | '2' | '3' | '4' | '5+' | 'none';
+export type FilterPanelMode = 'compact' | 'panel';
 export type ThemeId =
   | 'vscode'
   | 'purewhite'
@@ -55,6 +60,17 @@ export type EditorPlacement = 'right' | 'left' | 'modal';
 const THEME_STORAGE_KEY = 'rogueforge_theme_v2';
 const LANG_STORAGE_KEY = 'rogueforge_lang_v1';
 const EDITOR_PLACEMENT_KEY = 'rogueforge_editor_placement_v1';
+const FILTER_MODE_KEY = 'rogueforge_filter_mode_v1';
+
+function loadInitialFilterMode(): FilterPanelMode {
+  try {
+    const v = window.localStorage.getItem(FILTER_MODE_KEY);
+    if (v === 'compact' || v === 'panel') return v;
+  } catch {
+    // ignore
+  }
+  return 'panel';
+}
 
 function loadInitialLang(): Lang {
   try {
@@ -122,9 +138,12 @@ interface CardForgeState {
   searchQuery: string;
   filterClassId: string;
   filterRarityId: string;
+  filterCosts: CostFilterKey[];
   filterTags: string[];
   tagFilterMode: 'AND' | 'OR';
   sortBy: SortBy;
+  secondarySortBy: SecondarySortBy;
+  filterPanelMode: FilterPanelMode;
 
   // Undo / Redo
   past: ProjectData[];
@@ -152,10 +171,14 @@ interface CardForgeState {
   setSearchQuery: (q: string) => void;
   setFilterClassId: (id: string) => void;
   setFilterRarityId: (id: string) => void;
+  toggleFilterCost: (key: CostFilterKey) => void;
+  clearFilterCosts: () => void;
   toggleFilterTag: (tag: string) => void;
   clearFilters: () => void;
   setTagFilterMode: (mode: 'AND' | 'OR') => void;
   setSortBy: (sort: SortBy) => void;
+  setSecondarySortBy: (sort: SecondarySortBy) => void;
+  setFilterPanelMode: (mode: FilterPanelMode) => void;
 
   // Cards
   selectCard: (id: string | null) => void;
@@ -364,9 +387,12 @@ export const useCardStore = create<CardForgeState>((set, get) => {
     searchQuery: '',
     filterClassId: 'all',
     filterRarityId: 'all',
+    filterCosts: [],
     filterTags: [],
     tagFilterMode: 'AND',
-    sortBy: 'updated',
+    sortBy: 'default',
+    secondarySortBy: 'none',
+    filterPanelMode: loadInitialFilterMode(),
 
     past: [],
     future: [],
@@ -488,6 +514,7 @@ export const useCardStore = create<CardForgeState>((set, get) => {
           searchQuery: '',
           filterClassId: 'all',
           filterRarityId: 'all',
+          filterCosts: [],
           filterTags: [],
         });
         return { mode: 'legacy', count: converted.cards.length };
@@ -519,6 +546,7 @@ export const useCardStore = create<CardForgeState>((set, get) => {
         searchQuery: '',
         filterClassId: 'all',
         filterRarityId: 'all',
+        filterCosts: [],
         filterTags: [],
       });
       return { mode: 'native', count: normalized.cards.length };
@@ -557,6 +585,13 @@ export const useCardStore = create<CardForgeState>((set, get) => {
     setSearchQuery: (searchQuery) => set({ searchQuery }),
     setFilterClassId: (filterClassId) => set({ filterClassId }),
     setFilterRarityId: (filterRarityId) => set({ filterRarityId }),
+    toggleFilterCost: (key) =>
+      set((s) => ({
+        filterCosts: s.filterCosts.includes(key)
+          ? s.filterCosts.filter((k) => k !== key)
+          : [...s.filterCosts, key],
+      })),
+    clearFilterCosts: () => set({ filterCosts: [] }),
     toggleFilterTag: (tag) =>
       set((s) => ({
         filterTags: s.filterTags.includes(tag)
@@ -568,10 +603,30 @@ export const useCardStore = create<CardForgeState>((set, get) => {
         searchQuery: '',
         filterClassId: 'all',
         filterRarityId: 'all',
+        filterCosts: [],
         filterTags: [],
       }),
     setTagFilterMode: (tagFilterMode) => set({ tagFilterMode }),
-    setSortBy: (sortBy) => set({ sortBy }),
+    setSortBy: (sortBy) =>
+      set((s) => ({
+        sortBy,
+        secondarySortBy: s.secondarySortBy === sortBy ? 'none' : s.secondarySortBy,
+      })),
+    setSecondarySortBy: (secondarySortBy) =>
+      set((s) => ({
+        secondarySortBy:
+          secondarySortBy !== 'none' && secondarySortBy === s.sortBy
+            ? 'none'
+            : secondarySortBy,
+      })),
+    setFilterPanelMode: (filterPanelMode) => {
+      try {
+        window.localStorage.setItem(FILTER_MODE_KEY, filterPanelMode);
+      } catch {
+        // ignore
+      }
+      set({ filterPanelMode });
+    },
 
     selectCard: (selectedCardId) => set({ selectedCardId }),
 
@@ -821,11 +876,11 @@ export const useCardStore = create<CardForgeState>((set, get) => {
       })),
 
     setActiveVariant: (cardId, index) => {
-      mutateProject((p) => ({
-        ...p,
-        cards: p.cards.map((c) => {
+      set((state) => {
+        const nextCards = state.project.cards.map((c) => {
           if (c.id !== cardId || !c.variants || c.variants.length === 0) return c;
           const safeIdx = Math.max(0, Math.min(index, c.variants.length - 1));
+          if (c.activeVariantIndex === safeIdx) return c;
           const target = c.variants[safeIdx];
           const segs: EffectSegment[] =
             target.segments && target.segments.length > 0
@@ -837,10 +892,16 @@ export const useCardStore = create<CardForgeState>((set, get) => {
             ...c,
             activeVariantIndex: safeIdx,
             segments: structuredClone(segs),
-            updatedAt: Date.now(),
           };
-        }),
-      }));
+        });
+        return {
+          project: {
+            ...state.project,
+            cards: nextCards,
+          },
+        };
+      });
+      schedulePersist(get, set);
     },
 
     addVariantToCard: (cardId, label) => {
@@ -848,18 +909,35 @@ export const useCardStore = create<CardForgeState>((set, get) => {
         ...p,
         cards: p.cards.map((c) => {
           if (c.id !== cardId) return c;
-          const existing: CardVariant[] =
-            c.variants && c.variants.length > 0
-              ? [...c.variants]
-              : [
-                  {
-                    label: p.forms[0] ?? '标准',
-                    text: renderSegmentsText(c.segments, p.effectTemplates),
-                    textColor: '#33281a',
-                    art: '',
-                    segments: structuredClone(c.segments),
-                  },
-                ];
+          const firstFormLabel = p.forms[0] ?? '标准';
+          const hasVariants = Boolean(c.variants && c.variants.length > 0);
+          if (!hasVariants && label === firstFormLabel) {
+            const singleVar: CardVariant = {
+              label: firstFormLabel,
+              text: renderSegmentsText(c.segments, p.effectTemplates),
+              textColor: '#33281a',
+              art: c.artDataUrl ?? '',
+              segments: structuredClone(c.segments),
+            };
+            return {
+              ...c,
+              variants: [singleVar],
+              activeVariantIndex: 0,
+              updatedAt: Date.now(),
+            };
+          }
+
+          const existing: CardVariant[] = hasVariants
+            ? [...(c.variants ?? [])]
+            : [
+                {
+                  label: firstFormLabel,
+                  text: renderSegmentsText(c.segments, p.effectTemplates),
+                  textColor: '#33281a',
+                  art: c.artDataUrl ?? '',
+                  segments: structuredClone(c.segments),
+                },
+              ];
           const newVar: CardVariant = {
             label,
             text: '',
@@ -883,9 +961,19 @@ export const useCardStore = create<CardForgeState>((set, get) => {
       mutateProject((p) => ({
         ...p,
         cards: p.cards.map((c) => {
-          if (c.id !== cardId || !c.variants || c.variants.length <= 1) return c;
+          if (
+            c.id !== cardId ||
+            !c.variants ||
+            c.variants.length <= 1 ||
+            index < 0 ||
+            index >= c.variants.length
+          ) {
+            return c;
+          }
           const nextVariants = c.variants.filter((_, i) => i !== index);
-          const nextIdx = Math.max(0, Math.min(c.activeVariantIndex ?? 0, nextVariants.length - 1));
+          const curIdx = c.activeVariantIndex ?? 0;
+          const rawNext = index < curIdx ? curIdx - 1 : curIdx;
+          const nextIdx = Math.max(0, Math.min(rawNext, nextVariants.length - 1));
           const target = nextVariants[nextIdx];
           return {
             ...c,

@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useId, useRef, useState } from 'react';
 import {
   CardElementId,
   CardItem,
@@ -142,7 +142,8 @@ export const SvgCardCanvas: React.FC<SvgCardCanvasProps> = ({
   const dragCursor = editableLayout ? 'cursor-grab active:cursor-grabbing' : '';
   const isSelected = (id: CardElementId) => editableLayout && selectedElementId === id;
 
-  const gradPrefix = `cf-${card.id.replace(/[^a-zA-Z0-9]/g, '')}`;
+  const reactUid = useId().replace(/[^a-zA-Z0-9]/g, '');
+  const gradPrefix = `cf-${card.id.replace(/[^a-zA-Z0-9]/g, '')}-${reactUid}`;
 
   return (
     <svg
@@ -415,7 +416,7 @@ export const SvgCardCanvas: React.FC<SvgCardCanvasProps> = ({
             fontWeight="800"
             fill="#ffffff"
           >
-            {card.cost}
+            {!Number.isFinite(card.cost) || card.cost < 0 ? '—' : card.cost}
           </text>
         </g>
       )}
