@@ -1,17 +1,6 @@
 import React, { useEffect, useRef } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
-import {
-  ArrowRight,
-  Backpack,
-  Cloud,
-  Compass,
-  Gem,
-  Layers,
-  ShieldCheck,
-  Skull,
-  Sparkles,
-  Upload,
-} from 'lucide-react';
+import { ArrowRight, Cloud, Sparkles, Upload } from 'lucide-react';
 import { GlassButton, IOS_SHEET } from './LiquidGlass';
 
 interface WelcomeGuideModalProps {
@@ -20,14 +9,6 @@ interface WelcomeGuideModalProps {
   onOpenImport: () => void;
   onOpenCloudRoom: () => void;
 }
-
-const FEATURES = [
-  { icon: Layers, title: '卡牌工坊', desc: '全屏卡墙 · 词段与 IF 拼接 · 手绘板' },
-  { icon: Compass, title: '事件节点流', desc: '可视化节点拖拽连线 · 缩放画布' },
-  { icon: Backpack, title: '网格背包', desc: '5×5 自定义占格形状绘制与旋转' },
-  { icon: Skull, title: '敌人图鉴', desc: '血量区间 · 被动机制 · 意图序列' },
-  { icon: Gem, title: '遗物图鉴', desc: 'RGB 光晕 · 触发时机 · 效果文案' },
-];
 
 interface MatrixNode {
   bx: number;
@@ -51,11 +32,10 @@ interface RippleWave {
 }
 
 /**
- * Full-screen Antigravity-inspired Interactive Matrix & Fluid Dash Field:
- * - Clean dot-matrix grid with magnetic spring warp following the mouse
- * - Multi-hue micro-dashes oriented along the mouse vector field (signature fluid feel)
- * - Luminous grid links near cursor + ambient diagonal radar sweep + click shockwave
- * - Automatically adapts to dark and light themes
+ * Full-screen Interactive Matrix & Fluid Dash Field:
+ * - Dot-matrix grid with magnetic spring warp following the mouse
+ * - Multi-hue micro-dashes oriented along the mouse vector field
+ * - Luminous grid links near cursor + ambient diagonal scan + click shockwave
  */
 const AntigravityMatrixCanvas: React.FC = () => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -104,12 +84,11 @@ const AntigravityMatrixCanvas: React.FC = () => {
 
     let { accent: accentRgb, isLight } = readThemePalette();
 
-    // Subtle secondary Antigravity-inspired spectrum accents
     const SPECTRUM: Array<[number, number, number]> = [
-      [66, 133, 244],  // Blue
-      [139, 92, 246],  // Indigo/Violet
-      [236, 72, 153],  // Rose
-      [20, 184, 166],  // Teal
+      [66, 133, 244],
+      [139, 92, 246],
+      [236, 72, 153],
+      [20, 184, 166],
     ];
 
     const buildGrid = () => {
@@ -202,7 +181,6 @@ const AntigravityMatrixCanvas: React.FC = () => {
 
       const [ar, ag, ab] = accentRgb;
 
-      // Soft radial aura tracking mouse
       if (pointer.active) {
         const halo = ctx.createRadialGradient(
           pointer.x,
@@ -219,7 +197,6 @@ const AntigravityMatrixCanvas: React.FC = () => {
         ctx.fillRect(0, 0, width, height);
       }
 
-      // Advance ripples
       for (let i = ripples.length - 1; i >= 0; i--) {
         const rp = ripples[i];
         rp.r += 10.5;
@@ -239,13 +216,11 @@ const AntigravityMatrixCanvas: React.FC = () => {
         let energy = 0;
         let angle = Math.atan2(fy, fx);
 
-        // Ambient diagonal scan pulse
         const diagDist = Math.abs(n.bx + n.by - scanPos);
         if (diagDist < 130) {
           energy = Math.max(energy, (1 - diagDist / 130) * 0.3);
         }
 
-        // Magnetic mouse vector field
         if (pointer.active) {
           const dx = n.bx - pointer.x;
           const dy = n.by - pointer.y;
@@ -260,7 +235,6 @@ const AntigravityMatrixCanvas: React.FC = () => {
           }
         }
 
-        // Click shockwaves
         for (let k = 0; k < ripples.length; k++) {
           const rp = ripples[k];
           const dx = n.bx - rp.x;
@@ -287,9 +261,8 @@ const AntigravityMatrixCanvas: React.FC = () => {
         angles[i] = angle;
       }
 
-      // 1. Subtle luminous matrix mesh lines (only brighten near cursor / wave)
       ctx.lineWidth = 1;
-      const baseLineAlpha = isLight ? 0.045 : 0.04;
+      const baseLineAlpha = isLight ? 0.045 : 0.045;
       for (let r = 0; r < rows; r++) {
         for (let c = 0; c < cols; c++) {
           const idx = r * cols + c;
@@ -299,29 +272,24 @@ const AntigravityMatrixCanvas: React.FC = () => {
           if (c + 1 < cols) {
             const right = nodes[idx + 1];
             const e = Math.max(e1, energies[idx + 1]);
-            if (e > 0.06 || baseLineAlpha > 0) {
-              ctx.strokeStyle = `rgba(${ar}, ${ag}, ${ab}, ${(baseLineAlpha + e * 0.34).toFixed(3)})`;
-              ctx.beginPath();
-              ctx.moveTo(n.x, n.y);
-              ctx.lineTo(right.x, right.y);
-              ctx.stroke();
-            }
+            ctx.strokeStyle = `rgba(${ar}, ${ag}, ${ab}, ${(baseLineAlpha + e * 0.34).toFixed(3)})`;
+            ctx.beginPath();
+            ctx.moveTo(n.x, n.y);
+            ctx.lineTo(right.x, right.y);
+            ctx.stroke();
           }
           if (r + 1 < rows) {
             const down = nodes[idx + cols];
             const e = Math.max(e1, energies[idx + cols]);
-            if (e > 0.06 || baseLineAlpha > 0) {
-              ctx.strokeStyle = `rgba(${ar}, ${ag}, ${ab}, ${(baseLineAlpha + e * 0.34).toFixed(3)})`;
-              ctx.beginPath();
-              ctx.moveTo(n.x, n.y);
-              ctx.lineTo(down.x, down.y);
-              ctx.stroke();
-            }
+            ctx.strokeStyle = `rgba(${ar}, ${ag}, ${ab}, ${(baseLineAlpha + e * 0.34).toFixed(3)})`;
+            ctx.beginPath();
+            ctx.moveTo(n.x, n.y);
+            ctx.lineTo(down.x, down.y);
+            ctx.stroke();
           }
         }
       }
 
-      // 2. Signature Antigravity-style directional micro-dashes & glowing nodes
       ctx.lineCap = 'round';
       for (let i = 0; i < nodes.length; i++) {
         const n = nodes[i];
@@ -329,19 +297,17 @@ const AntigravityMatrixCanvas: React.FC = () => {
         const [sr, sg, sb] = e > 0.25 ? SPECTRUM[n.hueShift] : accentRgb;
 
         if (e > 0.18) {
-          // Oriented fluid dash pointing away from cursor
           const len = 3.5 + e * 9;
           const ang = angles[i];
           const cos = Math.cos(ang);
           const sin = Math.sin(ang);
           ctx.lineWidth = 1.4 + e * 1.4;
-          ctx.strokeStyle = `rgba(${sr}, ${sg}, ${sb}, ${(0.28 + e * 0.68).toFixed(3)})`;
+          ctx.strokeStyle = `rgba(${sr}, ${sg}, ${sb}, ${(0.3 + e * 0.68).toFixed(3)})`;
           ctx.beginPath();
           ctx.moveTo(n.x - cos * len * 0.5, n.y - sin * len * 0.5);
           ctx.lineTo(n.x + cos * len * 0.5, n.y + sin * len * 0.5);
           ctx.stroke();
         } else {
-          // Crisp minimalist matrix dot
           const alpha = isLight ? 0.16 + e * 0.45 : 0.18 + e * 0.5;
           ctx.fillStyle = `rgba(${ar}, ${ag}, ${ab}, ${alpha.toFixed(3)})`;
           ctx.beginPath();
@@ -406,166 +372,99 @@ export const WelcomeGuideModal: React.FC<WelcomeGuideModalProps> = ({
           exit={{ opacity: 0, transition: { duration: 0.25 } }}
           onPointerMove={handleHeroMove}
           onPointerLeave={handleHeroLeave}
-          className="fixed inset-0 z-50 flex flex-col justify-between overflow-y-auto overflow-x-hidden"
-          style={{
-            background: 'var(--cf-bg)',
-            color: 'var(--cf-text)',
-          }}
+          className="welcome-glass-backdrop fixed inset-0 z-50 flex flex-col items-center justify-between overflow-hidden px-6 py-8"
+          style={{ color: 'var(--cf-text)' }}
         >
-          {/* Full-Screen Antigravity-inspired Interactive Matrix Field */}
+          {/* Interactive Matrix Field */}
           <AntigravityMatrixCanvas />
 
-          {/* Subtle Top Ambient Glow */}
+          {/* Soft Top Ambient Glow */}
           <div
-            className="pointer-events-none fixed -top-40 left-1/2 -translate-x-1/2 w-[780px] h-[420px] rounded-full blur-3xl opacity-35"
+            className="pointer-events-none fixed -top-44 left-1/2 -translate-x-1/2 w-[760px] h-[400px] rounded-full blur-3xl opacity-30"
             style={{
               background:
                 'radial-gradient(circle, var(--cf-accent-1), transparent 70%)',
             }}
           />
 
-          {/* Top Minimalist Header Bar */}
-          <header className="relative z-10 w-full max-w-6xl mx-auto px-6 sm:px-10 pt-6 flex items-center justify-between gap-4">
-            <div className="flex items-center gap-2.5">
-              <div
-                className="w-8 h-8 rounded-xl text-white flex items-center justify-center"
+          <div />
+
+          {/* Minimalist Center Stage: Just Brand Name + Action Buttons */}
+          <motion.div
+            ref={heroRef}
+            initial={{ opacity: 0, y: 20, scale: 0.96 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: -10, scale: 0.98 }}
+            transition={IOS_SHEET}
+            className="relative z-10 flex flex-col items-center text-center space-y-7 transition-transform duration-200 ease-out will-change-transform"
+          >
+            <div
+              className="w-16 h-16 rounded-[22px] text-white flex items-center justify-center"
+              style={{
+                background:
+                  'linear-gradient(135deg, var(--cf-accent-1), var(--cf-accent-2))',
+                boxShadow: '0 14px 40px -8px rgba(var(--cf-accent-rgb), 0.65)',
+              }}
+            >
+              <Sparkles className="w-8 h-8" />
+            </div>
+
+            <h1 className="text-4xl sm:text-6xl font-extrabold tracking-tight select-none">
+              <span
+                className="bg-clip-text text-transparent"
                 style={{
-                  background:
-                    'linear-gradient(135deg, var(--cf-accent-1), var(--cf-accent-2))',
-                  boxShadow: '0 6px 20px -4px rgba(var(--cf-accent-rgb), 0.55)',
+                  backgroundImage:
+                    'linear-gradient(135deg, var(--cf-text) 30%, var(--cf-accent-1) 80%, var(--cf-accent-2) 100%)',
                 }}
               >
-                <Sparkles className="w-4 h-4" />
-              </div>
-              <span className="font-bold tracking-tight text-sm sm:text-base">
                 RogueForge Studio
               </span>
-              <span
-                className="text-[10px] px-2 py-0.5 rounded-full font-semibold uppercase tracking-wider"
-                style={{
-                  background: 'rgba(var(--cf-accent-rgb), 0.14)',
-                  color: 'var(--cf-accent-1)',
-                  border: '1px solid rgba(var(--cf-accent-rgb), 0.28)',
-                }}
+            </h1>
+
+            <div className="flex flex-wrap items-center justify-center gap-3 pt-1">
+              <GlassButton
+                size="md"
+                variant="primary"
+                onClick={() => onEnterWorkspace(dontShow)}
+                className="px-7 py-2.5 text-sm font-semibold shadow-xl"
               >
-                v2.0
-              </span>
+                进入工坊
+                <ArrowRight className="w-4 h-4" />
+              </GlassButton>
+              <GlassButton
+                size="md"
+                onClick={() => {
+                  onEnterWorkspace(dontShow);
+                  onOpenImport();
+                }}
+                className="px-5 py-2.5 text-sm"
+              >
+                <Upload className="w-4 h-4" />
+                导入 JSON
+              </GlassButton>
+              <GlassButton
+                size="md"
+                onClick={() => {
+                  onEnterWorkspace(dontShow);
+                  onOpenCloudRoom();
+                }}
+                className="px-5 py-2.5 text-sm"
+              >
+                <Cloud className="w-4 h-4" />
+                云端房间
+              </GlassButton>
             </div>
+          </motion.div>
 
-            <div className="hidden sm:inline-flex items-center gap-1.5 text-xs opacity-65 px-3 py-1 rounded-full border border-[var(--cf-border)] bg-black/10 backdrop-blur-md">
-              <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />
-              本地优先存储 · 隐私隔离 · MIT 开源
-            </div>
-          </header>
-
-          {/* Center Hero Stage */}
-          <main className="relative z-10 flex-1 flex flex-col items-center justify-center px-6 py-10">
-            <motion.div
-              ref={heroRef}
-              initial={{ opacity: 0, y: 22, scale: 0.97 }}
-              animate={{ opacity: 1, y: 0, scale: 1 }}
-              exit={{ opacity: 0, y: -12, scale: 0.98 }}
-              transition={IOS_SHEET}
-              className="w-full max-w-4xl text-center space-y-7 transition-transform duration-200 ease-out will-change-transform"
-            >
-              {/* Floating Minimal Pill Tag */}
-              <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full text-xs font-medium border border-[var(--cf-border)] bg-black/15 backdrop-blur-md">
-                <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
-                肉鸽卡牌游戏全栈设计工坊
-              </div>
-
-              {/* Hero Display Title */}
-              <div className="space-y-3">
-                <h1 className="text-4xl sm:text-6xl font-extrabold tracking-tight leading-[1.08]">
-                  <span
-                    className="bg-clip-text text-transparent"
-                    style={{
-                      backgroundImage:
-                        'linear-gradient(135deg, var(--cf-text) 25%, var(--cf-accent-1) 75%, var(--cf-accent-2) 100%)',
-                    }}
-                  >
-                    构思你的下一款肉鸽神作
-                  </span>
-                </h1>
-                <p className="text-sm sm:text-base opacity-70 max-w-2xl mx-auto leading-relaxed">
-                  集卡牌排版、事件节点流、网格背包、敌人图鉴与遗物系统于一体。
-                  默认 100% 本地浏览器实时保存，亦可一键生成房间码与队友安全同步。
-                </p>
-              </div>
-
-              {/* Primary CTA Row */}
-              <div className="flex flex-wrap items-center justify-center gap-3 pt-1">
-                <GlassButton
-                  size="md"
-                  variant="primary"
-                  onClick={() => onEnterWorkspace(dontShow)}
-                  className="px-7 py-2.5 text-sm font-semibold shadow-xl"
-                >
-                  进入工坊
-                  <ArrowRight className="w-4 h-4" />
-                </GlassButton>
-                <GlassButton
-                  size="md"
-                  onClick={() => {
-                    onEnterWorkspace(dontShow);
-                    onOpenImport();
-                  }}
-                  className="px-5 py-2.5 text-sm"
-                >
-                  <Upload className="w-4 h-4" />
-                  导入 JSON
-                </GlassButton>
-                <GlassButton
-                  size="md"
-                  onClick={() => {
-                    onEnterWorkspace(dontShow);
-                    onOpenCloudRoom();
-                  }}
-                  className="px-5 py-2.5 text-sm"
-                >
-                  <Cloud className="w-4 h-4" />
-                  加入云端房间
-                </GlassButton>
-              </div>
-
-              {/* 5 Minimalist Feature Pills Grid */}
-              <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5 pt-4 text-left">
-                {FEATURES.map((f, idx) => {
-                  const Icon = f.icon;
-                  return (
-                    <motion.div
-                      key={f.title}
-                      initial={{ opacity: 0, y: 14 }}
-                      animate={{ opacity: 1, y: 0 }}
-                      transition={{ delay: 0.06 * idx + 0.1, duration: 0.32 }}
-                      className="liquid-glass rounded-2xl p-3.5 space-y-1.5 hover:border-[var(--cf-accent-1)]/50 transition-colors"
-                    >
-                      <Icon className="w-4 h-4 text-[var(--cf-accent-1)]" />
-                      <div className="text-xs font-bold">{f.title}</div>
-                      <div className="text-[11px] opacity-65 leading-snug">
-                        {f.desc}
-                      </div>
-                    </motion.div>
-                  );
-                })}
-              </div>
-            </motion.div>
-          </main>
-
-          {/* Bottom Minimalist Footer */}
-          <footer className="relative z-10 w-full max-w-6xl mx-auto px-6 sm:px-10 pb-6 flex flex-wrap items-center justify-between gap-3 text-xs opacity-65">
-            <label className="inline-flex items-center gap-2 cursor-pointer select-none hover:opacity-100">
-              <input
-                type="checkbox"
-                checked={dontShow}
-                onChange={(e) => setDontShow(e.target.checked)}
-              />
-              下次直接进入工坊（随时可点右上角 ? 重温引导）
-            </label>
-            <span className="text-[11px]">
-              移动鼠标扰动矩阵力场 · 点击空白释放脉冲波
-            </span>
-          </footer>
+          {/* Subtle Footer Toggle */}
+          <label className="relative z-10 inline-flex items-center gap-2 text-xs opacity-55 hover:opacity-95 cursor-pointer select-none transition-opacity">
+            <input
+              type="checkbox"
+              checked={dontShow}
+              onChange={(e) => setDontShow(e.target.checked)}
+            />
+            下次直接进入工坊
+          </label>
         </motion.div>
       )}
     </AnimatePresence>

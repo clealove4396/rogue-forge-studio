@@ -400,6 +400,17 @@
   color: var(--cf-text);
 }
 
+.welcome-glass-backdrop {
+  background: rgba(11, 13, 20, 0.78);
+  backdrop-filter: blur(36px) saturate(165%);
+  -webkit-backdrop-filter: blur(36px) saturate(165%);
+}
+
+[data-theme="purewhite"] .welcome-glass-backdrop,
+[data-theme="frost"] .welcome-glass-backdrop {
+  background: rgba(246, 248, 252, 0.8);
+}
+
 ::-webkit-scrollbar {
   width: 5px;
   height: 5px;
