@@ -20,12 +20,15 @@ export const DEFAULT_RARITIES: RarityDef[] = [
 ];
 
 export const DEFAULT_CLASSES: ClassDef[] = [
-  { id: 'neutral', name: '中立', color: '#64748b', emoji: '✦' },
-  { id: 'warrior', name: '狂战士', color: '#ef4444', emoji: '⚔️' },
-  { id: 'mage', name: '星术师', color: '#3b82f6', emoji: '🔮' },
-  { id: 'rogue', name: '影刃', color: '#10b981', emoji: '🗡️' },
-  { id: 'cleric', name: '圣愈者', color: '#f59e0b', emoji: '☀️' },
+  { id: 'type-attack', name: '攻击', color: '#ef4444', emoji: '⚔️' },
+  { id: 'type-skill', name: '技能', color: '#3b82f6', emoji: '✨' },
+  { id: 'type-power', name: '能力', color: '#a855f7', emoji: '🔮' },
+  { id: 'type-action', name: '行为', color: '#10b981', emoji: '⚡' },
+  { id: 'type-status', name: '状态', color: '#f59e0b', emoji: '🌀' },
+  { id: 'type-curse', name: '诅咒', color: '#64748b', emoji: '💀' },
 ];
+
+export const DEFAULT_JOBS: string[] = ['通用'];
 
 export const DEFAULT_KEYWORDS: KeywordDef[] = [
   {
@@ -455,6 +458,7 @@ export function createInitialProject(): ProjectData {
     version: 2,
     projectName: '未命名项目',
     forms: ['标准', '强化'],
+    jobs: [...DEFAULT_JOBS],
     classes: DEFAULT_CLASSES,
     rarities: DEFAULT_RARITIES,
     keywords: DEFAULT_KEYWORDS,

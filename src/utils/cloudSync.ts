@@ -45,6 +45,7 @@ export interface RoomMeta {
   updatedAt: number;
   hasPasscode: boolean;
   onlineCount?: number;
+  mergedProject?: ProjectData;
 }
 
 export interface RoomFullResponse extends RoomMeta {

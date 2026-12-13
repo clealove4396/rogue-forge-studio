@@ -107,6 +107,7 @@ export default function App() {
     searchQuery,
     filterClassId,
     filterRarityId,
+    filterJob,
     filterCosts,
     filterTags,
     tagFilterMode,
@@ -116,6 +117,7 @@ export default function App() {
     setActiveModule,
     setProjectName,
     importProjectJson,
+    mergeProjectFromRemote,
     selectCard,
     addCard,
     undo,
@@ -204,7 +206,7 @@ export default function App() {
       try {
         const full = await fetchCloudRoom(normalized, passcode || undefined);
         skipNextPushRef.current = true;
-        importProjectJson(full.project);
+        mergeProjectFromRemote(full.project);
         lastSyncedUpdatedAtRef.current = useCardStore.getState().project.updatedAt;
         persistSession({
           code: full.code,
@@ -232,7 +234,7 @@ export default function App() {
         setCloudSyncing(false);
       }
     },
-    [importProjectJson, persistSession, showToast]
+    [mergeProjectFromRemote, persistSession, showToast]
   );
 
   const handlePullNow = useCallback(async () => {
@@ -245,7 +247,7 @@ export default function App() {
         roomSession.passcode || undefined
       );
       skipNextPushRef.current = true;
-      importProjectJson(full.project);
+      mergeProjectFromRemote(full.project);
       lastSyncedUpdatedAtRef.current = useCardStore.getState().project.updatedAt;
       persistSession({
         ...roomSession,
@@ -255,8 +257,8 @@ export default function App() {
       });
       showToast(
         useCardStore.getState().lang === 'en'
-          ? `Pulled latest cloud snapshot (v${full.version})`
-          : `已拉取云端最新版本 (v${full.version})`
+          ? `Pulled & merged cloud snapshot (v${full.version})`
+          : `已无损合并云端最新版本 (v${full.version})`
       );
     } catch (err) {
       setCloudError(
@@ -269,7 +271,7 @@ export default function App() {
     } finally {
       setCloudSyncing(false);
     }
-  }, [importProjectJson, persistSession, roomSession, showToast]);
+  }, [mergeProjectFromRemote, persistSession, roomSession, showToast]);
 
   const handlePushNow = useCallback(
     async (force = false) => {
@@ -285,7 +287,11 @@ export default function App() {
           baseVersion: roomSession.version,
           force,
         });
-        lastSyncedUpdatedAtRef.current = currentProject.updatedAt;
+        if (!force && meta.mergedProject) {
+          skipNextPushRef.current = true;
+          mergeProjectFromRemote(meta.mergedProject);
+        }
+        lastSyncedUpdatedAtRef.current = useCardStore.getState().project.updatedAt;
         persistSession({
           ...roomSession,
           version: meta.version,
@@ -294,8 +300,8 @@ export default function App() {
         });
         showToast(
           useCardStore.getState().lang === 'en'
-            ? `Pushed to cloud (v${meta.version})`
-            : `已推送到云端 (v${meta.version})`
+            ? `Synced to cloud (v${meta.version})`
+            : `已无损同步到云端 (v${meta.version})`
         );
       } catch (err) {
         setCloudError(
@@ -309,7 +315,7 @@ export default function App() {
         setCloudSyncing(false);
       }
     },
-    [persistSession, roomSession, showToast]
+    [mergeProjectFromRemote, persistSession, roomSession, showToast]
   );
 
   // Auto-join ?room=CODE when opened via invite link
@@ -343,7 +349,11 @@ export default function App() {
           project: latestProject,
           baseVersion: roomSession.version,
         });
-        lastSyncedUpdatedAtRef.current = latestProject.updatedAt;
+        if (meta.mergedProject) {
+          skipNextPushRef.current = true;
+          mergeProjectFromRemote(meta.mergedProject);
+        }
+        lastSyncedUpdatedAtRef.current = useCardStore.getState().project.updatedAt;
         setCloudError(null);
         persistSession({
           ...roomSession,
@@ -356,8 +366,8 @@ export default function App() {
           err instanceof Error
             ? err.message
             : useCardStore.getState().lang === 'en'
-              ? 'Auto-sync conflict'
-              : '自动同步冲突'
+              ? 'Auto-sync error'
+              : '自动同步异常'
         );
       } finally {
         setCloudSyncing(false);
@@ -365,7 +375,7 @@ export default function App() {
     }, 1500);
 
     return () => clearTimeout(timer);
-  }, [hydrated, project.updatedAt, roomSession, persistSession]);
+  }, [hydrated, project.updatedAt, roomSession, persistSession, mergeProjectFromRemote]);
 
   // Cleanly remove presence when closing tab
   useEffect(() => {
@@ -392,7 +402,7 @@ export default function App() {
             roomSession.passcode || undefined
           );
           skipNextPushRef.current = true;
-          importProjectJson(full.project);
+          mergeProjectFromRemote(full.project);
           lastSyncedUpdatedAtRef.current = useCardStore.getState().project.updatedAt;
           persistSession({
             ...roomSession,
@@ -404,7 +414,7 @@ export default function App() {
           showToast(
             useCardStore.getState().lang === 'en'
               ? `Synced collaborator update (v${full.version})`
-              : `已同步协作者更新 (v${full.version})`
+              : `已合并协作者更新 (v${full.version})`
           );
         } else if (
           typeof meta.onlineCount === 'number' &&
@@ -420,7 +430,7 @@ export default function App() {
       }
     }, 6000);
     return () => clearInterval(interval);
-  }, [hydrated, roomSession, importProjectJson, persistSession, showToast]);
+  }, [hydrated, roomSession, mergeProjectFromRemote, persistSession, showToast]);
 
   useEffect(() => {
     hydrate();
@@ -551,6 +561,14 @@ export default function App() {
     const list = project.cards.filter((card) => {
       if (filterClassId !== 'all' && card.classId !== filterClassId) return false;
       if (filterRarityId !== 'all' && card.rarityId !== filterRarityId) return false;
+      if (filterJob !== 'all') {
+        const cardJob = (card.job ?? '').trim();
+        if (filterJob === '__none__') {
+          if (cardJob !== '') return false;
+        } else if (cardJob !== filterJob) {
+          return false;
+        }
+      }
       if (filterCosts.length > 0 && !filterCosts.includes(getCardCostKey(card))) {
         return false;
       }
@@ -577,8 +595,9 @@ export default function App() {
 
       if (q) {
         const inName = card.name.toLowerCase().includes(q);
+        const inJob = (card.job ?? '').toLowerCase().includes(q);
         const inTags = card.tags.some((tg) => tg.toLowerCase().includes(q));
-        if (!inName && !allText.includes(q) && !inTags) return false;
+        if (!inName && !inJob && !allText.includes(q) && !inTags) return false;
       }
       return true;
     });
@@ -604,6 +623,7 @@ export default function App() {
     searchQuery,
     filterClassId,
     filterRarityId,
+    filterJob,
     filterCosts,
     filterTags,
     tagFilterMode,
@@ -625,7 +645,10 @@ export default function App() {
       const res = importProjectJson(parsed);
       setEditorOpen(false);
       showToast(
-        t(`已导入 ${res.count} 张卡牌及项目数据`, `Imported ${res.count} cards & project`)
+        t(
+          `无损导入完成：新增 ${res.count} 张，更新 ${res.updatedCount} 张，跳过重复 ${res.skippedDuplicates} 张`,
+          `Merged import: +${res.count} new, ${res.updatedCount} updated, ${res.skippedDuplicates} duplicates skipped`
+        )
       );
     } catch {
       showToast(t('JSON 解析失败，请检查文件格式', 'Invalid JSON file'));

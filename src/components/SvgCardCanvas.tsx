@@ -448,6 +448,32 @@ export const SvgCardCanvas: React.FC<SvgCardCanvasProps> = ({
         </g>
       )}
 
+      {/* 5.5. Job Badge (shown cleanly in top-left of art frame when card has job) */}
+      {card.job && card.job.trim() !== '' && (
+        <g pointerEvents="none">
+          <rect
+            x={layout.art.x + 8}
+            y={layout.art.y + 8}
+            width={Math.max(38, Math.min(88, card.job.trim().length * 12 + 16))}
+            height="20"
+            rx="10"
+            fill="rgba(15, 23, 42, 0.78)"
+            stroke="rgba(255, 255, 255, 0.35)"
+            strokeWidth="1"
+          />
+          <text
+            x={layout.art.x + 8 + Math.max(38, Math.min(88, card.job.trim().length * 12 + 16)) / 2}
+            y={layout.art.y + 21.5}
+            textAnchor="middle"
+            fontSize="10.5"
+            fontWeight="600"
+            fill="#f8fafc"
+          >
+            {card.job.trim().slice(0, 6)}
+          </text>
+        </g>
+      )}
+
       {/* 6. Rarity Pill (with custom RGB!) */}
       {layout.rarity.visible && rar && (
         <g onPointerDown={startDrag('rarity')} className={dragCursor}>

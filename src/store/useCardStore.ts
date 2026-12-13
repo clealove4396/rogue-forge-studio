@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import {
   createInitialProject,
+  DEFAULT_JOBS,
   DEFAULT_LAYOUT,
 } from '../data/defaults';
 import { loadProjectFromDB, saveProjectToDB } from '../db/storage';
@@ -30,6 +31,7 @@ import {
   convertLegacyToProject,
   isLegacyProjectJson,
 } from '../utils/legacyCompat';
+import { mergeProjectsNonDestructive } from '../utils/projectMerge';
 
 export type SaveStatus = 'loading' | 'saving' | 'saved' | 'error';
 export type SortBy =
@@ -138,6 +140,7 @@ interface CardForgeState {
   searchQuery: string;
   filterClassId: string;
   filterRarityId: string;
+  filterJob: string;
   filterCosts: CostFilterKey[];
   filterTags: string[];
   tagFilterMode: 'AND' | 'OR';
@@ -160,7 +163,13 @@ interface CardForgeState {
   setProjectName: (name: string) => void;
   bindDiskFile: () => Promise<boolean>;
   unbindDiskFile: () => void;
-  importProjectJson: (raw: unknown) => { mode: 'native' | 'legacy'; count: number };
+  importProjectJson: (raw: unknown) => {
+    mode: 'native' | 'legacy';
+    count: number;
+    updatedCount: number;
+    skippedDuplicates: number;
+  };
+  mergeProjectFromRemote: (remote: ProjectData) => void;
   resetDemoProject: () => void;
 
   // Undo / Redo
@@ -171,6 +180,7 @@ interface CardForgeState {
   setSearchQuery: (q: string) => void;
   setFilterClassId: (id: string) => void;
   setFilterRarityId: (id: string) => void;
+  setFilterJob: (job: string) => void;
   toggleFilterCost: (key: CostFilterKey) => void;
   clearFilterCosts: () => void;
   toggleFilterTag: (tag: string) => void;
@@ -199,9 +209,11 @@ interface CardForgeState {
   addTagToCard: (cardId: string, tag: string) => void;
   removeTagFromCard: (cardId: string, tag: string) => void;
 
-  // Forms & Variants
+  // Forms, Jobs & Variants
   addForm: (name: string) => void;
   deleteForm: (name: string) => void;
+  addJob: (name: string) => void;
+  deleteJob: (name: string) => void;
   setActiveVariant: (cardId: string, index: number) => void;
   addVariantToCard: (cardId: string, label: string) => void;
   removeVariantFromCard: (cardId: string, index: number) => void;
@@ -387,6 +399,7 @@ export const useCardStore = create<CardForgeState>((set, get) => {
     searchQuery: '',
     filterClassId: 'all',
     filterRarityId: 'all',
+    filterJob: 'all',
     filterCosts: [],
     filterTags: [],
     tagFilterMode: 'AND',
@@ -401,11 +414,21 @@ export const useCardStore = create<CardForgeState>((set, get) => {
       const saved = await loadProjectFromDB();
       if (saved && saved.cards) {
         const mergedLayout = { ...structuredClone(DEFAULT_LAYOUT), ...saved.layout };
+        const jobSet = new Set<string>(
+          Array.isArray(saved.jobs) && saved.jobs.length
+            ? saved.jobs
+            : [...DEFAULT_JOBS]
+        );
+        for (const c of saved.cards) {
+          const j = (c.job ?? '').trim();
+          if (j) jobSet.add(j);
+        }
         const mergedProject: ProjectData = {
           ...createInitialProject(),
           ...saved,
           version: 2,
           forms: saved.forms?.length ? saved.forms : ['标准', '强化'],
+          jobs: Array.from(jobSet),
           layout: mergedLayout,
           customFieldDefs: saved.customFieldDefs ?? [],
           events: Array.isArray(saved.events) ? saved.events : [],
@@ -506,18 +529,28 @@ export const useCardStore = create<CardForgeState>((set, get) => {
     unbindDiskFile: () => set({ diskFileHandle: null, diskFileName: null }),
 
     importProjectJson: (raw) => {
+      const current = get().project;
       if (isLegacyProjectJson(raw)) {
-        const converted = convertLegacyToProject(raw, get().project);
-        mutateProject(() => converted);
+        const converted = convertLegacyToProject(raw, current);
+        const { merged, stats } = mergeProjectsNonDestructive(current, converted, {
+          dedupeByContent: true,
+        });
+        mutateProject(() => merged);
         set({
-          selectedCardId: converted.cards[0]?.id ?? null,
+          selectedCardId: get().selectedCardId ?? merged.cards[0]?.id ?? null,
           searchQuery: '',
           filterClassId: 'all',
           filterRarityId: 'all',
+          filterJob: 'all',
           filterCosts: [],
           filterTags: [],
         });
-        return { mode: 'legacy', count: converted.cards.length };
+        return {
+          mode: 'legacy',
+          count: stats.addedCards,
+          updatedCount: stats.updatedCards,
+          skippedDuplicates: stats.skippedDuplicateCards,
+        };
       }
 
       const data = raw as Partial<ProjectData>;
@@ -528,6 +561,7 @@ export const useCardStore = create<CardForgeState>((set, get) => {
         ...data,
         version: 2,
         forms: Array.isArray(data.forms) && data.forms.length ? data.forms : ['标准', '强化'],
+        jobs: Array.isArray(data.jobs) && data.jobs.length ? data.jobs : [...DEFAULT_JOBS],
         layout: mergedLayout,
         classes: Array.isArray(data.classes) && data.classes.length ? data.classes : base.classes,
         rarities: Array.isArray(data.rarities) && data.rarities.length ? data.rarities : base.rarities,
@@ -540,16 +574,55 @@ export const useCardStore = create<CardForgeState>((set, get) => {
         enemies: Array.isArray(data.enemies) ? data.enemies : [],
         relics: Array.isArray(data.relics) ? data.relics : [],
       };
-      mutateProject(() => normalized);
+      const { merged, stats } = mergeProjectsNonDestructive(current, normalized, {
+        dedupeByContent: true,
+      });
+      mutateProject(() => merged);
       set({
-        selectedCardId: normalized.cards[0]?.id ?? null,
+        selectedCardId: get().selectedCardId ?? merged.cards[0]?.id ?? null,
         searchQuery: '',
         filterClassId: 'all',
         filterRarityId: 'all',
+        filterJob: 'all',
         filterCosts: [],
         filterTags: [],
       });
-      return { mode: 'native', count: normalized.cards.length };
+      return {
+        mode: 'native',
+        count: stats.addedCards,
+        updatedCount: stats.updatedCards,
+        skippedDuplicates: stats.skippedDuplicateCards,
+      };
+    },
+
+    mergeProjectFromRemote: (remote) => {
+      const current = get().project;
+      const base = createInitialProject();
+      const normalizedRemote: ProjectData = {
+        ...base,
+        ...remote,
+        version: 2,
+        forms: Array.isArray(remote.forms) && remote.forms.length ? remote.forms : base.forms,
+        jobs: Array.isArray(remote.jobs) && remote.jobs.length ? remote.jobs : base.jobs,
+        classes: Array.isArray(remote.classes) && remote.classes.length ? remote.classes : base.classes,
+        rarities: Array.isArray(remote.rarities) && remote.rarities.length ? remote.rarities : base.rarities,
+        keywords: Array.isArray(remote.keywords) ? remote.keywords : base.keywords,
+        effectTemplates: Array.isArray(remote.effectTemplates) && remote.effectTemplates.length ? remote.effectTemplates : base.effectTemplates,
+        customFieldDefs: Array.isArray(remote.customFieldDefs) ? remote.customFieldDefs : [],
+        cards: Array.isArray(remote.cards) ? remote.cards : [],
+        events: Array.isArray(remote.events) ? remote.events : [],
+        backpackItems: Array.isArray(remote.backpackItems) ? remote.backpackItems : [],
+        enemies: Array.isArray(remote.enemies) ? remote.enemies : [],
+        relics: Array.isArray(remote.relics) ? remote.relics : [],
+      };
+      const { merged } = mergeProjectsNonDestructive(current, normalizedRemote, {
+        dedupeByContent: false,
+      });
+      set((s) => ({
+        project: merged,
+        selectedCardId: s.selectedCardId ?? merged.cards[0]?.id ?? null,
+      }));
+      schedulePersist(get, set);
     },
 
     resetDemoProject: () => {
@@ -585,6 +658,7 @@ export const useCardStore = create<CardForgeState>((set, get) => {
     setSearchQuery: (searchQuery) => set({ searchQuery }),
     setFilterClassId: (filterClassId) => set({ filterClassId }),
     setFilterRarityId: (filterRarityId) => set({ filterRarityId }),
+    setFilterJob: (filterJob) => set({ filterJob }),
     toggleFilterCost: (key) =>
       set((s) => ({
         filterCosts: s.filterCosts.includes(key)
@@ -603,6 +677,7 @@ export const useCardStore = create<CardForgeState>((set, get) => {
         searchQuery: '',
         filterClassId: 'all',
         filterRarityId: 'all',
+        filterJob: 'all',
         filterCosts: [],
         filterTags: [],
       }),
@@ -691,12 +766,20 @@ export const useCardStore = create<CardForgeState>((set, get) => {
     },
 
     updateCard: (id, patch) => {
-      mutateProject((p) => ({
-        ...p,
-        cards: p.cards.map((c) =>
-          c.id === id ? { ...c, ...patch, updatedAt: Date.now() } : c
-        ),
-      }));
+      mutateProject((p) => {
+        const cleanJob = typeof patch.job === 'string' ? patch.job.trim() : '';
+        const nextJobs =
+          cleanJob && !(p.jobs ?? []).includes(cleanJob)
+            ? [...(p.jobs ?? []), cleanJob]
+            : p.jobs;
+        return {
+          ...p,
+          jobs: nextJobs,
+          cards: p.cards.map((c) =>
+            c.id === id ? { ...c, ...patch, updatedAt: Date.now() } : c
+          ),
+        };
+      });
     },
 
     appendEffectSegment: (cardId, template) => {
@@ -873,6 +956,21 @@ export const useCardStore = create<CardForgeState>((set, get) => {
       mutateProject((p) => ({
         ...p,
         forms: p.forms.length <= 1 ? p.forms : p.forms.filter((f) => f !== name),
+      })),
+
+    addJob: (name) => {
+      const clean = name.trim();
+      if (!clean) return;
+      mutateProject((p) => ({
+        ...p,
+        jobs: (p.jobs ?? []).includes(clean) ? p.jobs : [...(p.jobs ?? []), clean],
+      }));
+    },
+
+    deleteJob: (name) =>
+      mutateProject((p) => ({
+        ...p,
+        jobs: (p.jobs ?? []).filter((j) => j !== name),
       })),
 
     setActiveVariant: (cardId, index) => {

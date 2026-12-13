@@ -83,6 +83,8 @@ export const ConfigModal: React.FC<ConfigModalProps> = ({
     deleteKeyword,
     addForm,
     deleteForm,
+    addJob,
+    deleteJob,
     addCustomFieldDef,
     deleteCustomFieldDef,
   } = useCardStore();
@@ -90,7 +92,7 @@ export const ConfigModal: React.FC<ConfigModalProps> = ({
   const TABS: Array<{ id: ConfigTab; label: string }> = [
     { id: 'general', label: t('通用设置', 'General') },
     { id: 'rarities', label: t('品质 RGB', 'Rarities') },
-    { id: 'classes', label: t('职业/类型', 'Classes') },
+    { id: 'classes', label: t('类型与职业', 'Types & Jobs') },
     { id: 'effects', label: t('效果词段', 'Effects') },
     { id: 'keywords', label: t('关键词', 'Keywords') },
     { id: 'forms', label: t('形态与字段', 'Forms & Fields') },
@@ -121,6 +123,7 @@ export const ConfigModal: React.FC<ConfigModalProps> = ({
   const [newKwColor, setNewKwColor] = useState('#38bdf8');
 
   const [newFormName, setNewFormName] = useState('');
+  const [newJobName, setNewJobName] = useState('');
   const [newFldName, setNewFldName] = useState('');
   const [newFldType, setNewFldType] = useState<'number' | 'text'>('number');
 
@@ -444,9 +447,12 @@ export const ConfigModal: React.FC<ConfigModalProps> = ({
                 </>
               )}
 
-              {/* 2. Classes / Types */}
+              {/* 2. Card Types & Jobs (separated cleanly) */}
               {tab === 'classes' && (
                 <>
+                  <div className="text-xs font-semibold">
+                    {t('卡牌类型', 'Card Types')}
+                  </div>
                   <div className="space-y-2">
                     {project.classes.map((c) => (
                       <div
@@ -501,7 +507,7 @@ export const ConfigModal: React.FC<ConfigModalProps> = ({
                     <input
                       value={newClsName}
                       onChange={(e) => setNewClsName(e.target.value)}
-                      placeholder={t('新职业/卡牌类型名称...', 'New class / type name...')}
+                      placeholder={t('新增卡牌类型名称...', 'New card type name...')}
                       className="liquid-input flex-1 min-w-[140px] px-3 py-1.5 text-xs rounded-xl"
                     />
                     <GlassButton
@@ -518,8 +524,52 @@ export const ConfigModal: React.FC<ConfigModalProps> = ({
                       }}
                     >
                       <Plus className="w-3.5 h-3.5" />
-                      {t('新增', 'Add')}
+                      {t('新增类型', 'Add Type')}
                     </GlassButton>
+                  </div>
+
+                  {/* Jobs section */}
+                  <div className="space-y-2 pt-3 border-t border-[var(--cf-border)]">
+                    <div className="text-xs font-semibold">
+                      {t('职业列表（独立于卡牌类型）', 'Character Jobs (Independent from Type)')}
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {(project.jobs ?? []).map((j) => (
+                        <span
+                          key={j}
+                          className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs bg-[var(--cf-accent-1)]/15 text-[var(--cf-accent-1)] border border-[var(--cf-accent-1)]/30 font-medium"
+                        >
+                          {j}
+                          <button
+                            type="button"
+                            onClick={() => deleteJob(j)}
+                            className="hover:text-rose-500 cursor-pointer"
+                          >
+                            <X className="w-3 h-3" />
+                          </button>
+                        </span>
+                      ))}
+                    </div>
+                    <div className="flex gap-2">
+                      <input
+                        value={newJobName}
+                        onChange={(e) => setNewJobName(e.target.value)}
+                        placeholder={t('新增职业（如：骑士、法师、游侠）...', 'New job name...')}
+                        className="liquid-input flex-1 px-3 py-1.5 text-xs rounded-xl"
+                      />
+                      <GlassButton
+                        variant="primary"
+                        size="xs"
+                        onClick={() => {
+                          if (!newJobName.trim()) return;
+                          addJob(newJobName.trim());
+                          setNewJobName('');
+                        }}
+                      >
+                        <Plus className="w-3.5 h-3.5" />
+                        {t('添加职业', 'Add Job')}
+                      </GlassButton>
+                    </div>
                   </div>
                 </>
               )}

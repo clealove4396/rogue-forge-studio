@@ -62,6 +62,7 @@ export const CardFilterBar: React.FC<CardFilterBarProps> = ({
     searchQuery,
     filterClassId,
     filterRarityId,
+    filterJob,
     filterCosts,
     filterTags,
     tagFilterMode,
@@ -73,6 +74,7 @@ export const CardFilterBar: React.FC<CardFilterBarProps> = ({
     setSearchQuery,
     setFilterClassId,
     setFilterRarityId,
+    setFilterJob,
     toggleFilterCost,
     clearFilterCosts,
     toggleFilterTag,
@@ -89,6 +91,7 @@ export const CardFilterBar: React.FC<CardFilterBarProps> = ({
     (searchQuery.trim() ? 1 : 0) +
     (filterClassId !== 'all' ? 1 : 0) +
     (filterRarityId !== 'all' ? 1 : 0) +
+    (filterJob !== 'all' ? 1 : 0) +
     filterCosts.length +
     filterTags.length;
 
@@ -179,6 +182,21 @@ export const CardFilterBar: React.FC<CardFilterBarProps> = ({
                   {r.name}
                 </option>
               ))}
+            </select>
+
+            <select
+              aria-label={t('按职业筛选', 'Filter by job')}
+              value={filterJob}
+              onChange={(e) => setFilterJob(e.target.value)}
+              className="liquid-input text-xs px-2.5 py-1 rounded-full cursor-pointer"
+            >
+              <option value="all">{t('全部职业', 'All Jobs')}</option>
+              {(project.jobs ?? []).map((j) => (
+                <option key={j} value={j}>
+                  {j}
+                </option>
+              ))}
+              <option value="__none__">{t('未填职业', 'No Job')}</option>
             </select>
 
             <select
@@ -424,6 +442,56 @@ export const CardFilterBar: React.FC<CardFilterBarProps> = ({
                       </button>
                     );
                   })}
+                </div>
+              </div>
+
+              {/* Row 3: Job */}
+              <div className="flex items-start gap-2.5">
+                <span className="w-14 shrink-0 pt-0.5 text-[11px] opacity-60 font-medium">
+                  {t('职业', 'Job')}
+                </span>
+                <div className="flex items-center flex-wrap gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setFilterJob('all')}
+                    className={`px-2.5 py-0.5 rounded-full text-[11px] cursor-pointer transition-colors border ${
+                      filterJob === 'all'
+                        ? 'liquid-active-chip font-semibold border-transparent'
+                        : 'bg-black/15 border-[var(--cf-border)] opacity-75 hover:opacity-100'
+                    }`}
+                  >
+                    {t('全部', 'All')}
+                  </button>
+                  {(project.jobs ?? []).map((j) => {
+                    const active = filterJob === j;
+                    return (
+                      <button
+                        key={j}
+                        type="button"
+                        onClick={() => setFilterJob(active ? 'all' : j)}
+                        className={`px-2.5 py-0.5 rounded-full text-[11px] cursor-pointer transition-colors border ${
+                          active
+                            ? 'liquid-active-chip font-semibold border-transparent'
+                            : 'bg-black/15 border-[var(--cf-border)] opacity-75 hover:opacity-100'
+                        }`}
+                      >
+                        {j}
+                      </button>
+                    );
+                  })}
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setFilterJob(filterJob === '__none__' ? 'all' : '__none__')
+                    }
+                    className={`px-2.5 py-0.5 rounded-full text-[11px] cursor-pointer transition-colors border ${
+                      filterJob === '__none__'
+                        ? 'liquid-active-chip font-semibold border-transparent'
+                        : 'bg-black/15 border-[var(--cf-border)] border-dashed opacity-65 hover:opacity-100'
+                    }`}
+                  >
+                    {t('无职业', 'None')}
+                  </button>
                 </div>
               </div>
 

@@ -242,16 +242,16 @@ export const CardEditorPanel: React.FC<CardEditorPanelProps> = ({
       ) : (
         /* Mode 2: Clean Card Content Editor */
         <div className="flex-1 overflow-y-auto px-4 py-4 space-y-4">
-          {/* 1. Core Attributes */}
-          <div className="grid grid-cols-2 gap-2.5">
+          {/* 1. Core Attributes: Type, Job, Rarity */}
+          <div className="grid grid-cols-3 gap-2">
             <div className="space-y-1">
               <label className="text-[11px] opacity-65">
-                {t('职业 / 类型', 'Class / Type')}
+                {t('卡牌类型', 'Type')}
               </label>
               <select
                 value={card.classId}
                 onChange={(e) => updateCard(card.id, { classId: e.target.value })}
-                className="liquid-input w-full px-2.5 py-1.5 text-xs rounded-xl cursor-pointer"
+                className="liquid-input w-full px-2 py-1.5 text-xs rounded-xl cursor-pointer"
               >
                 {project.classes.map((c) => (
                   <option key={c.id} value={c.id}>
@@ -262,6 +262,24 @@ export const CardEditorPanel: React.FC<CardEditorPanelProps> = ({
             </div>
 
             <div className="space-y-1">
+              <label className="text-[11px] opacity-65">
+                {t('职业', 'Job')}
+              </label>
+              <input
+                value={card.job ?? ''}
+                list={`jobs-dl-${card.id}`}
+                onChange={(e) => updateCard(card.id, { job: e.target.value })}
+                placeholder={t('如：通用/骑士', 'e.g. Universal')}
+                className="liquid-input w-full px-2 py-1.5 text-xs rounded-xl"
+              />
+              <datalist id={`jobs-dl-${card.id}`}>
+                {(project.jobs ?? []).map((j) => (
+                  <option key={j} value={j} />
+                ))}
+              </datalist>
+            </div>
+
+            <div className="space-y-1">
               <label className="text-[11px] opacity-65 flex items-center justify-between">
                 <span>{t('品质', 'Rarity')}</span>
                 <button
@@ -269,7 +287,7 @@ export const CardEditorPanel: React.FC<CardEditorPanelProps> = ({
                   onClick={() => onOpenConfig('rarities')}
                   className="text-[10px] text-[var(--cf-accent-1)] hover:underline cursor-pointer"
                 >
-                  RGB({rarRgb.r},{rarRgb.g},{rarRgb.b})
+                  RGB
                 </button>
               </label>
               <div className="flex items-center gap-1.5">

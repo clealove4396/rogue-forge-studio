@@ -78,6 +78,7 @@ export interface CardItem {
   heal: number | null;
   classId: string;
   rarityId: string;
+  job?: string;
   tags: string[];
   segments: EffectSegment[];
   variants?: CardVariant[];
@@ -263,6 +264,7 @@ export interface ProjectData {
   version: number;
   projectName: string;
   forms: string[];
+  jobs: string[];
   cards: CardItem[];
   events: GameEvent[];
   backpackItems: BackpackItem[];

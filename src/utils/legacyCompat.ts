@@ -28,6 +28,7 @@ export interface LegacyCard {
   nameColor?: string;
   type?: string;
   grade?: string;
+  job?: string;
   cost?: string | number;
   cur?: number;
   art?: string;
@@ -37,6 +38,7 @@ export interface LegacyCard {
 export interface LegacyProjectJson {
   keywords?: Array<{ name: string; desc?: string; description?: string }>;
   forms?: string[];
+  jobs?: string[];
   cards: LegacyCard[];
 }
 
@@ -58,6 +60,8 @@ const TYPE_META_PRESETS: Record<string, { color: string; emoji: string }> = {
   攻击: { color: '#ef4444', emoji: '⚔️' },
   技能: { color: '#3b82f6', emoji: '✨' },
   能力: { color: '#a855f7', emoji: '🔮' },
+  行为: { color: '#10b981', emoji: '⚡' },
+  状态: { color: '#f59e0b', emoji: '🌀' },
   诅咒: { color: '#64748b', emoji: '💀' },
 };
 
@@ -141,11 +145,19 @@ export function convertLegacyToProject(
   };
   ['攻击', '技能', '能力'].forEach(ensureClass);
 
+  const jobSet = new Set<string>(
+    Array.isArray(legacy.jobs)
+      ? legacy.jobs.map((j) => String(j || '').trim()).filter(Boolean)
+      : []
+  );
+
   // 4. Convert cards
   const keywordNames = keywords.map((k) => k.name).filter((n) => n.length >= 2);
   const cards: CardItem[] = legacy.cards.map((lc, idx) => {
     const classId = ensureClass(lc.type || '技能');
     const rarityId = ensureRarity(lc.grade || '白');
+    const cleanJob = (lc.job ?? '').trim();
+    if (cleanJob) jobSet.add(cleanJob);
     const variants: CardVariant[] = (lc.variants ?? []).map((v, vIdx) => {
       const text = v.text ?? '';
       const segs: EffectSegment[] = text
@@ -202,6 +214,7 @@ export function convertLegacyToProject(
       heal,
       classId,
       rarityId,
+      job: cleanJob || undefined,
       tags: Array.from(tagSet),
       segments: structuredClone(activeSegs),
       variants: variants.length > 0 ? variants : undefined,
@@ -217,6 +230,7 @@ export function convertLegacyToProject(
     version: 2,
     projectName: base.projectName || '导入的卡牌项目',
     forms,
+    jobs: Array.from(jobSet).length > 0 ? Array.from(jobSet) : base.jobs ?? ['通用'],
     cards,
     events: base.events ?? [],
     backpackItems: base.backpackItems ?? [],
@@ -249,6 +263,7 @@ export function convertProjectToLegacy(
       desc: k.description,
     })),
     forms: project.forms?.length ? project.forms : ['标准', '强化'],
+    jobs: project.jobs?.length ? project.jobs : ['通用'],
     cards: targetCards.map((card) => {
       const cls = classMap.get(card.classId);
       const rar = rarityMap.get(card.rarityId);
@@ -278,6 +293,7 @@ export function convertProjectToLegacy(
         nameColor: card.nameColor ?? '#f4e8cd',
         type: cls?.name ?? '技能',
         grade: rar?.name ?? '白',
+        job: card.job ?? '',
         cost: !Number.isFinite(card.cost) || card.cost < 0 ? '—' : String(card.cost),
         cur: card.activeVariantIndex ?? 0,
         art: card.artDataUrl ?? '',

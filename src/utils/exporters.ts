@@ -107,18 +107,19 @@ export function exportProjectMarkdown(project: ProjectData, cards: CardItem[]) {
   lines.push('');
   const customHeaders = project.customFieldDefs.map((f) => f.name);
   lines.push(
-    `| 名称 | 职业/类型 | 品质 (RGB) | 费用 | 攻击 | 格挡 | 治疗 | Tags | 效果描述 |${
+    `| 名称 | 类型 | 职业 | 品质 (RGB) | 费用 | 攻击 | 格挡 | 治疗 | Tags | 效果描述 |${
       customHeaders.length ? ` ${customHeaders.join(' | ')} |` : ''
     }`
   );
   lines.push(
-    `| --- | --- | --- | :---: | :---: | :---: | :---: | --- | --- |${
+    `| --- | --- | --- | --- | :---: | :---: | :---: | :---: | --- | --- |${
       customHeaders.length ? customHeaders.map(() => ' --- |').join('') : ''
     }`
   );
 
   for (const card of cards) {
     const cls = mdCell(classMap.get(card.classId)?.name ?? '-');
+    const job = mdCell(card.job?.trim() || '-');
     const rar = rarityMap.get(card.rarityId);
     const rarStr = rar
       ? `${mdCell(rar.name)} \`rgb(${rar.rgb.r},${rar.rgb.g},${rar.rgb.b})\``
@@ -132,7 +133,7 @@ export function exportProjectMarkdown(project: ProjectData, cards: CardItem[]) {
       !Number.isFinite(card.cost) || card.cost < 0 ? '—' : String(card.cost);
 
     lines.push(
-      `| **${mdCell(card.name)}** | ${cls} | ${rarStr} | ${costStr} | ${card.attack ?? '-'} | ${
+      `| **${mdCell(card.name)}** | ${cls} | ${job} | ${rarStr} | ${costStr} | ${card.attack ?? '-'} | ${
         card.block ?? '-'
       } | ${card.heal ?? '-'} | ${tags} | ${desc} |${
         customVals.length ? ` ${customVals.join(' | ')} |` : ''
@@ -280,7 +281,8 @@ export async function exportProjectExcel(project: ProjectData, cards: CardItem[]
   const baseColumns: Partial<ExcelJS.Column>[] = [
     { header: 'ID', key: 'id', width: 16 },
     { header: '卡牌名称', key: 'name', width: 20 },
-    { header: '职业/类型', key: 'className', width: 13 },
+    { header: '卡牌类型', key: 'className', width: 12 },
+    { header: '职业', key: 'job', width: 12 },
     { header: '品质', key: 'rarityName', width: 12 },
     { header: '品质RGB', key: 'rarityRgb', width: 16 },
     { header: '费用', key: 'cost', width: 8 },
@@ -331,6 +333,7 @@ export async function exportProjectExcel(project: ProjectData, cards: CardItem[]
       id: card.id,
       name: card.name,
       className: cls?.name ?? '',
+      job: card.job ?? '',
       rarityName: rar?.name ?? '',
       rarityRgb: rar ? `rgb(${rar.rgb.r},${rar.rgb.g},${rar.rgb.b})` : '',
       cost: !Number.isFinite(card.cost) || card.cost < 0 ? '—' : card.cost,

@@ -70,6 +70,118 @@ async function hashPasscode(passcode: string): Promise<string> {
     .join('');
 }
 
+function mergeByIdServer<T extends { id?: string; updatedAt?: number }>(
+  baseList: T[],
+  incList: T[],
+  useTimestamp: boolean
+): T[] {
+  const out = [...(Array.isArray(baseList) ? baseList : [])];
+  const byId = new Map<string, number>();
+  out.forEach((item, idx) => {
+    if (item && item.id) byId.set(item.id, idx);
+  });
+  for (const inc of Array.isArray(incList) ? incList : []) {
+    if (!inc || !inc.id) continue;
+    const idx = byId.get(inc.id);
+    if (idx !== undefined) {
+      if (useTimestamp && (inc.updatedAt ?? 0) > (out[idx]?.updatedAt ?? 0)) {
+        out[idx] = inc;
+      }
+    } else {
+      byId.set(inc.id, out.length);
+      out.push(inc);
+    }
+  }
+  return out;
+}
+
+function mergeStringUnion(a: unknown, b: unknown): string[] {
+  const set = new Set<string>();
+  for (const list of [a, b]) {
+    if (!Array.isArray(list)) continue;
+    for (const v of list) {
+      const s = String(v || '').trim();
+      if (s) set.add(s);
+    }
+  }
+  return Array.from(set);
+}
+
+function mergeProjectsNonDestructiveServer(
+  stored: Record<string, unknown>,
+  incoming: Record<string, unknown>
+): Record<string, unknown> {
+  const baseName = String(stored.projectName || '').trim();
+  const incName = String(incoming.projectName || '').trim();
+  const projectName =
+    baseName && baseName !== '未命名项目' ? stored.projectName : incName || stored.projectName;
+
+  return {
+    ...stored,
+    ...incoming,
+    version: 2,
+    projectName,
+    layout: stored.layout ?? incoming.layout,
+    forms: mergeStringUnion(stored.forms, incoming.forms),
+    jobs: mergeStringUnion(stored.jobs, incoming.jobs),
+    classes: mergeByIdServer(
+      (stored.classes as Array<{ id?: string }>) ?? [],
+      (incoming.classes as Array<{ id?: string }>) ?? [],
+      false
+    ),
+    rarities: mergeByIdServer(
+      (stored.rarities as Array<{ id?: string }>) ?? [],
+      (incoming.rarities as Array<{ id?: string }>) ?? [],
+      false
+    ),
+    keywords: mergeByIdServer(
+      (stored.keywords as Array<{ id?: string }>) ?? [],
+      (incoming.keywords as Array<{ id?: string }>) ?? [],
+      false
+    ),
+    effectTemplates: mergeByIdServer(
+      (stored.effectTemplates as Array<{ id?: string }>) ?? [],
+      (incoming.effectTemplates as Array<{ id?: string }>) ?? [],
+      false
+    ),
+    customFieldDefs: mergeByIdServer(
+      (stored.customFieldDefs as Array<{ id?: string }>) ?? [],
+      (incoming.customFieldDefs as Array<{ id?: string }>) ?? [],
+      false
+    ),
+    cards: mergeByIdServer(
+      (stored.cards as Array<{ id?: string; updatedAt?: number }>) ?? [],
+      (incoming.cards as Array<{ id?: string; updatedAt?: number }>) ?? [],
+      true
+    ),
+    events: mergeByIdServer(
+      (stored.events as Array<{ id?: string; updatedAt?: number }>) ?? [],
+      (incoming.events as Array<{ id?: string; updatedAt?: number }>) ?? [],
+      true
+    ),
+    backpackItems: mergeByIdServer(
+      (stored.backpackItems as Array<{ id?: string; updatedAt?: number }>) ?? [],
+      (incoming.backpackItems as Array<{ id?: string; updatedAt?: number }>) ?? [],
+      true
+    ),
+    enemies: mergeByIdServer(
+      (stored.enemies as Array<{ id?: string; updatedAt?: number }>) ?? [],
+      (incoming.enemies as Array<{ id?: string; updatedAt?: number }>) ?? [],
+      true
+    ),
+    relics: mergeByIdServer(
+      (stored.relics as Array<{ id?: string; updatedAt?: number }>) ?? [],
+      (incoming.relics as Array<{ id?: string; updatedAt?: number }>) ?? [],
+      true
+    ),
+    updatedAt: Math.max(
+      Number(stored.updatedAt) || 0,
+      Number(incoming.updatedAt) || 0,
+      Date.now()
+    ),
+  };
+}
+
 async function touchPresenceAndCount(
   db: D1Database,
   roomCode: string,
@@ -267,10 +379,15 @@ export default {
       if (request.method === 'PUT') {
         try {
           const row = await env.DB.prepare(
-            'SELECT code, passcode_hash, version FROM rooms WHERE code = ?'
+            'SELECT code, passcode_hash, project_json, version FROM rooms WHERE code = ?'
           )
             .bind(code)
-            .first<{ code: string; passcode_hash: string | null; version: number }>();
+            .first<{
+              code: string;
+              passcode_hash: string | null;
+              project_json: string;
+              version: number;
+            }>();
 
           if (!row) {
             return json({ error: `房间 ${code} 不存在` }, 404);
@@ -284,7 +401,7 @@ export default {
           }
 
           const body = (await request.json()) as {
-            project?: unknown;
+            project?: Record<string, unknown>;
             baseVersion?: number;
             force?: boolean;
           };
@@ -292,24 +409,14 @@ export default {
             return json({ error: '缺少项目数据' }, 400);
           }
 
-          const projectStr = JSON.stringify(body.project);
+          const storedObj = JSON.parse(row.project_json) as Record<string, unknown>;
+          const nextProject = body.force
+            ? body.project
+            : mergeProjectsNonDestructiveServer(storedObj, body.project);
+
+          const projectStr = JSON.stringify(nextProject);
           if (projectStr.length > 2_500_000) {
             return json({ error: '项目体积超过 2.5MB 上限' }, 413);
-          }
-
-          if (
-            !body.force &&
-            typeof body.baseVersion === 'number' &&
-            body.baseVersion < row.version
-          ) {
-            return json(
-              {
-                error: '云端已有队友提交的新版本，请先拉取合并或强制覆盖',
-                conflict: true,
-                serverVersion: row.version,
-              },
-              409
-            );
           }
 
           const nextVersion = row.version + 1;
@@ -327,6 +434,7 @@ export default {
             version: nextVersion,
             updatedAt: now,
             onlineCount,
+            mergedProject: nextProject,
           });
         } catch (err) {
           console.error('Update room error:', err);

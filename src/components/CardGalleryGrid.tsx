@@ -133,6 +133,11 @@ export const CardGalleryGrid: React.FC<CardGalleryGridProps> = ({
                       </div>
                       <div className="mt-0.5 flex items-center gap-1.5 text-[11px] opacity-80">
                         <span>{cls?.name ?? '-'}</span>
+                        {card.job && card.job.trim() && (
+                          <span className="px-1.5 py-0.2 rounded-full text-[10px] bg-black/15 border border-[var(--cf-border)]">
+                            {card.job.trim()}
+                          </span>
+                        )}
                         <span
                           className="inline-flex items-center gap-1 px-1.5 py-0.2 rounded-full text-[10px] font-medium bg-slate-900 text-white"
                         >
