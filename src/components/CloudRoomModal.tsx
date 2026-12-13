@@ -8,9 +8,11 @@ import {
   Loader2,
   RefreshCw,
   UploadCloud,
+  Users,
   X,
 } from 'lucide-react';
 import { DEFAULT_CLOUD_API_BASE } from '../utils/cloudSync';
+import { useI18n } from '../utils/i18n';
 import { GlassButton, GlassPanel, IOS_SHEET } from './LiquidGlass';
 
 export interface ActiveRoomSession {
@@ -19,6 +21,7 @@ export interface ActiveRoomSession {
   version: number;
   updatedAt: number;
   autoSync: boolean;
+  onlineCount?: number;
 }
 
 interface CloudRoomModalProps {
@@ -48,11 +51,20 @@ export const CloudRoomModal: React.FC<CloudRoomModalProps> = ({
   onToggleAutoSync,
   onLeaveRoom,
 }) => {
+  const { t } = useI18n();
   const [tab, setTab] = useState<'create' | 'join'>('create');
   const [customCode, setCustomCode] = useState('');
   const [joinCode, setJoinCode] = useState('');
   const [passcode, setPasscode] = useState('');
   const [copiedMsg, setCopiedMsg] = useState<string | null>(null);
+
+  const roomState: 'offline' | 'syncing' | 'conflict' | 'connected' = !session
+    ? 'offline'
+    : syncError
+      ? 'conflict'
+      : syncing
+        ? 'syncing'
+        : 'connected';
 
   const copyText = async (text: string, label: string) => {
     try {
@@ -90,11 +102,13 @@ export const CloudRoomModal: React.FC<CloudRoomModalProps> = ({
             <div className="px-5 py-3.5 border-b border-[var(--cf-border)] flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <Cloud className="w-4 h-4 text-[var(--cf-accent-1)]" />
-                <h3 className="text-sm font-bold">云端房间协作（Cloudflare D1）</h3>
+                <h3 className="text-sm font-bold">
+                  {t('云端协作房间', 'Cloud Room Sync')}
+                </h3>
               </div>
               <button
                 onClick={onClose}
-                className="p-1.5 rounded-full hover:bg-white/10 cursor-pointer"
+                className="p-1.5 rounded-full hover:bg-black/15 cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -104,11 +118,34 @@ export const CloudRoomModal: React.FC<CloudRoomModalProps> = ({
               {session ? (
                 <div className="space-y-4">
                   <div className="p-4 rounded-2xl bg-black/20 border border-[var(--cf-border)] space-y-2.5">
-                    <div className="flex items-center justify-between">
-                      <span className="text-xs opacity-65">当前房间码</span>
-                      <span className="text-[11px] px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 font-medium">
-                        已连接 · v{session.version}
+                    <div className="flex items-center justify-between gap-2 flex-wrap">
+                      <span className="text-xs opacity-65">
+                        {t('当前房间码', 'Room Code')}
                       </span>
+                      <div className="flex items-center gap-1.5">
+                        <span className="inline-flex items-center gap-1 text-[11px] px-2 py-0.5 rounded-full bg-[var(--cf-accent-1)]/15 text-[var(--cf-accent-1)] font-medium">
+                          <Users className="w-3 h-3" />
+                          {t(
+                            `${session.onlineCount ?? 1} 人在线`,
+                            `${session.onlineCount ?? 1} online`
+                          )}
+                        </span>
+                        <span
+                          className={`text-[11px] px-2 py-0.5 rounded-full font-medium ${
+                            roomState === 'conflict'
+                              ? 'bg-rose-500/20 text-rose-400'
+                              : roomState === 'syncing'
+                                ? 'bg-amber-500/20 text-amber-400'
+                                : 'bg-emerald-500/20 text-emerald-400'
+                          }`}
+                        >
+                          {roomState === 'conflict'
+                            ? t('同步冲突', 'Conflict')
+                            : roomState === 'syncing'
+                              ? t('同步中...', 'Syncing...')
+                              : t(`已连接 · v${session.version}`, `Connected · v${session.version}`)}
+                        </span>
+                      </div>
                     </div>
                     <div className="flex items-center justify-between gap-2">
                       <span className="text-2xl font-mono font-bold tracking-widest">
@@ -117,18 +154,22 @@ export const CloudRoomModal: React.FC<CloudRoomModalProps> = ({
                       <div className="flex items-center gap-1.5">
                         <GlassButton
                           size="xs"
-                          onClick={() => copyText(session.code, '房间码已复制')}
+                          onClick={() =>
+                            copyText(session.code, t('房间码已复制', 'Code copied'))
+                          }
                         >
                           <Copy className="w-3 h-3" />
-                          复制码
+                          {t('复制码', 'Copy')}
                         </GlassButton>
                         <GlassButton
                           size="xs"
                           variant="primary"
-                          onClick={() => copyText(inviteUrl, '邀请链接已复制')}
+                          onClick={() =>
+                            copyText(inviteUrl, t('邀请链接已复制', 'Invite link copied'))
+                          }
                         >
                           <Link2 className="w-3 h-3" />
-                          邀请链接
+                          {t('邀请链接', 'Invite Link')}
                         </GlassButton>
                       </div>
                     </div>
@@ -138,33 +179,35 @@ export const CloudRoomModal: React.FC<CloudRoomModalProps> = ({
                   </div>
 
                   <div className="flex items-center justify-between text-xs px-1">
-                    <span>自动双向同步（修改自动上传 · 定时拉取队友改动）</span>
+                    <span>
+                      {t('自动双向同步与心跳', 'Auto two-way sync & presence')}
+                    </span>
                     <button
                       onClick={onToggleAutoSync}
                       className={`px-3 py-1 rounded-full text-[11px] font-semibold cursor-pointer ${
                         session.autoSync
                           ? 'liquid-active-chip'
-                          : 'bg-white/10 opacity-70'
+                          : 'bg-black/15 border border-[var(--cf-border)] opacity-70'
                       }`}
                     >
-                      {session.autoSync ? '已开启' : '已关闭'}
+                      {session.autoSync ? t('已开启', 'On') : t('已关闭', 'Off')}
                     </button>
                   </div>
 
                   {syncError && (
-                    <div className="p-2.5 rounded-xl bg-rose-500/15 border border-rose-400/30 text-xs text-rose-300 space-y-1.5">
+                    <div className="p-2.5 rounded-xl bg-rose-500/15 border border-rose-400/30 text-xs text-rose-400 space-y-1.5">
                       <div>{syncError}</div>
                       {syncError.includes('新版本') && (
                         <div className="flex gap-2">
                           <GlassButton size="xs" onClick={onPullNow}>
-                            拉取队友版本
+                            {t('拉取队友版本', 'Pull Latest')}
                           </GlassButton>
                           <GlassButton
                             size="xs"
                             variant="danger"
                             onClick={() => onPushNow(true)}
                           >
-                            强制覆盖云端
+                            {t('强制覆盖云端', 'Force Push')}
                           </GlassButton>
                         </div>
                       )}
@@ -181,7 +224,7 @@ export const CloudRoomModal: React.FC<CloudRoomModalProps> = ({
                         <RefreshCw
                           className={`w-3.5 h-3.5 ${syncing ? 'animate-spin' : ''}`}
                         />
-                        拉取最新
+                        {t('拉取最新', 'Pull')}
                       </GlassButton>
                       <GlassButton
                         size="xs"
@@ -190,12 +233,12 @@ export const CloudRoomModal: React.FC<CloudRoomModalProps> = ({
                         onClick={() => onPushNow(false)}
                       >
                         <UploadCloud className="w-3.5 h-3.5" />
-                        立即上传
+                        {t('立即上传', 'Push')}
                       </GlassButton>
                     </div>
                     <GlassButton size="xs" variant="danger" onClick={onLeaveRoom}>
                       <CloudOff className="w-3.5 h-3.5" />
-                      退出房间
+                      {t('退出房间', 'Leave')}
                     </GlassButton>
                   </div>
                 </div>
@@ -320,3 +363,4 @@ export const CloudRoomModal: React.FC<CloudRoomModalProps> = ({
     </AnimatePresence>
   );
 };
+

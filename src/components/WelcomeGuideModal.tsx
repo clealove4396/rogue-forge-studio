@@ -1,6 +1,7 @@
 import React, { useEffect, useRef } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { ArrowRight, Cloud, Sparkles, Upload } from 'lucide-react';
+import { useI18n } from '../utils/i18n';
 import { GlassButton, IOS_SHEET } from './LiquidGlass';
 
 interface WelcomeGuideModalProps {
@@ -344,6 +345,7 @@ export const WelcomeGuideModal: React.FC<WelcomeGuideModalProps> = ({
   onOpenImport,
   onOpenCloudRoom,
 }) => {
+  const { t } = useI18n();
   const [dontShow, setDontShow] = React.useState(true);
   const heroRef = useRef<HTMLDivElement | null>(null);
 
@@ -428,7 +430,7 @@ export const WelcomeGuideModal: React.FC<WelcomeGuideModalProps> = ({
                 onClick={() => onEnterWorkspace(dontShow)}
                 className="px-7 py-2.5 text-sm font-semibold shadow-xl"
               >
-                进入工坊
+                {t('进入工坊', 'Enter Studio')}
                 <ArrowRight className="w-4 h-4" />
               </GlassButton>
               <GlassButton
@@ -440,7 +442,7 @@ export const WelcomeGuideModal: React.FC<WelcomeGuideModalProps> = ({
                 className="px-5 py-2.5 text-sm"
               >
                 <Upload className="w-4 h-4" />
-                导入 JSON
+                {t('导入 JSON', 'Import JSON')}
               </GlassButton>
               <GlassButton
                 size="md"
@@ -451,7 +453,7 @@ export const WelcomeGuideModal: React.FC<WelcomeGuideModalProps> = ({
                 className="px-5 py-2.5 text-sm"
               >
                 <Cloud className="w-4 h-4" />
-                云端房间
+                {t('云端房间', 'Cloud Room')}
               </GlassButton>
             </div>
           </motion.div>
@@ -463,7 +465,7 @@ export const WelcomeGuideModal: React.FC<WelcomeGuideModalProps> = ({
               checked={dontShow}
               onChange={(e) => setDontShow(e.target.checked)}
             />
-            下次直接进入工坊
+            {t('下次直接进入工坊', 'Skip welcome next time')}
           </label>
         </motion.div>
       )}

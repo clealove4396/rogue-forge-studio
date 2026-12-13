@@ -10,6 +10,7 @@ import {
 } from 'lucide-react';
 import { useCardStore } from '../store/useCardStore';
 import { CardItem } from '../types/card';
+import { useI18n } from '../utils/i18n';
 import {
   exportPagedScreenshots,
   exportProjectExcel,
@@ -31,6 +32,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
   onClose,
 }) => {
   const { project } = useCardStore();
+  const { t } = useI18n();
   const [scope, setScope] = useState<'filtered' | 'all'>('filtered');
   const [gridPreset, setGridPreset] = useState<PageGridPreset>('3x3');
   const [busyText, setBusyText] = useState<string | null>(null);
@@ -77,11 +79,11 @@ export const ExportModal: React.FC<ExportModalProps> = ({
             onClick={(e) => e.stopPropagation()}
             className="w-full max-w-xl rounded-[30px] flex flex-col overflow-hidden"
           >
-            <div className="px-5 py-3.5 border-b border-white/20 flex items-center justify-between">
-              <h3 className="text-sm font-bold">导出中心</h3>
+            <div className="px-5 py-3.5 border-b border-[var(--cf-border)] flex items-center justify-between">
+              <h3 className="text-sm font-bold">{t('导出中心', 'Export Center')}</h3>
               <button
                 onClick={onClose}
-                className="p-1.5 rounded-full hover:bg-black/10 dark:hover:bg-white/10 cursor-pointer"
+                className="p-1.5 rounded-full hover:bg-black/15 cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -89,8 +91,8 @@ export const ExportModal: React.FC<ExportModalProps> = ({
 
             <div className="p-5 space-y-4">
               {/* Scope selector */}
-              <div className="flex items-center justify-between p-3 rounded-2xl bg-white/[0.06] border border-[var(--cf-border)] text-xs">
-                <span className="font-medium">导出范围</span>
+              <div className="flex items-center justify-between p-3 rounded-2xl bg-black/15 border border-[var(--cf-border)] text-xs">
+                <span className="font-medium">{t('导出范围', 'Export Scope')}</span>
                 <div className="flex items-center gap-2">
                   <label className="inline-flex items-center gap-1.5 cursor-pointer">
                     <input
@@ -98,7 +100,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                       checked={scope === 'filtered'}
                       onChange={() => setScope('filtered')}
                     />
-                    当前筛选 ({filteredCards.length} 张)
+                    {t(`当前筛选 (${filteredCards.length} 张)`, `Filtered (${filteredCards.length})`)}
                   </label>
                   <label className="inline-flex items-center gap-1.5 cursor-pointer">
                     <input
@@ -106,7 +108,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                       checked={scope === 'all'}
                       onChange={() => setScope('all')}
                     />
-                    全部卡牌 ({project.cards.length} 张)
+                    {t(`全部卡牌 (${project.cards.length} 张)`, `All Cards (${project.cards.length})`)}
                   </label>
                 </div>
               </div>

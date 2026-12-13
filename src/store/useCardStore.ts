@@ -53,8 +53,32 @@ export type ThemeId =
   | 'frost';
 export type ViewMode = 'grid' | 'list';
 export type GridCols = 'auto' | 3 | 4 | 5 | 6;
+export type Lang = 'zh' | 'en';
+export type EditorPlacement = 'right' | 'left' | 'modal';
 
 const THEME_STORAGE_KEY = 'rogueforge_theme_v2';
+const LANG_STORAGE_KEY = 'rogueforge_lang_v1';
+const EDITOR_PLACEMENT_KEY = 'rogueforge_editor_placement_v1';
+
+function loadInitialLang(): Lang {
+  try {
+    const v = window.localStorage.getItem(LANG_STORAGE_KEY);
+    if (v === 'zh' || v === 'en') return v;
+  } catch {
+    // ignore
+  }
+  return 'zh';
+}
+
+function loadInitialEditorPlacement(): EditorPlacement {
+  try {
+    const v = window.localStorage.getItem(EDITOR_PLACEMENT_KEY);
+    if (v === 'right' || v === 'left' || v === 'modal') return v;
+  } catch {
+    // ignore
+  }
+  return 'right';
+}
 function loadInitialTheme(): ThemeId {
   try {
     const v = window.localStorage.getItem(THEME_STORAGE_KEY);
@@ -89,6 +113,8 @@ interface CardForgeState {
   activeModule: StudioModule;
   selectedCardId: string | null;
   theme: ThemeId;
+  lang: Lang;
+  editorPlacement: EditorPlacement;
   viewMode: ViewMode;
   gridCols: GridCols;
 
@@ -112,6 +138,8 @@ interface CardForgeState {
   hydrate: () => Promise<void>;
   setActiveModule: (mod: StudioModule) => void;
   setTheme: (theme: ThemeId) => void;
+  setLang: (lang: Lang) => void;
+  setEditorPlacement: (placement: EditorPlacement) => void;
   setViewMode: (mode: ViewMode) => void;
   setGridCols: (cols: GridCols) => void;
   setProjectName: (name: string) => void;
@@ -330,6 +358,8 @@ export const useCardStore = create<CardForgeState>((set, get) => {
     activeModule: 'cards',
     selectedCardId: initial.cards[0]?.id ?? null,
     theme: loadInitialTheme(),
+    lang: loadInitialLang(),
+    editorPlacement: loadInitialEditorPlacement(),
     viewMode: 'grid',
     gridCols: 'auto',
     diskFileHandle: null,
@@ -404,6 +434,24 @@ export const useCardStore = create<CardForgeState>((set, get) => {
         // ignore
       }
       set({ theme });
+    },
+
+    setLang: (lang) => {
+      try {
+        window.localStorage.setItem(LANG_STORAGE_KEY, lang);
+      } catch {
+        // ignore
+      }
+      set({ lang });
+    },
+
+    setEditorPlacement: (editorPlacement) => {
+      try {
+        window.localStorage.setItem(EDITOR_PLACEMENT_KEY, editorPlacement);
+      } catch {
+        // ignore
+      }
+      set({ editorPlacement });
     },
 
     setViewMode: (viewMode) => set({ viewMode }),

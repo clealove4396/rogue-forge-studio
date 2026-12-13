@@ -1,7 +1,20 @@
 import React, { useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
-import { Plus, Trash2, X } from 'lucide-react';
-import { useCardStore } from '../store/useCardStore';
+import {
+  Globe,
+  PanelLeft,
+  PanelRight,
+  Plus,
+  Sparkles,
+  Square,
+  Trash2,
+  X,
+} from 'lucide-react';
+import {
+  type EditorPlacement,
+  type ThemeId,
+  useCardStore,
+} from '../store/useCardStore';
 import {
   clampByte,
   EffectCategory,
@@ -9,32 +22,54 @@ import {
   rgbToCss,
   rgbToHex,
 } from '../types/card';
+import { useI18n } from '../utils/i18n';
 import { GlassButton, GlassPanel, IOS_SHEET, IOS_SPRING } from './LiquidGlass';
 
-export type ConfigTab = 'rarities' | 'classes' | 'effects' | 'keywords' | 'forms';
+export type ConfigTab =
+  | 'general'
+  | 'rarities'
+  | 'classes'
+  | 'effects'
+  | 'keywords'
+  | 'forms';
 
 interface ConfigModalProps {
   open: boolean;
   initialTab: ConfigTab;
   onClose: () => void;
+  onOpenWelcome?: () => void;
 }
 
-const TABS: Array<{ id: ConfigTab; label: string }> = [
-  { id: 'rarities', label: '品质 RGB' },
-  { id: 'classes', label: '职业 / 类型' },
-  { id: 'effects', label: '特殊效果词段' },
-  { id: 'keywords', label: '关键词' },
-  { id: 'forms', label: '形态 & 自定义字段' },
+const THEME_ITEMS: Array<{
+  id: ThemeId;
+  zh: string;
+  en: string;
+  swatch: string;
+  bgPreview: string;
+}> = [
+  { id: 'vscode', zh: 'VS Code 深色', en: 'VS Code Dark', swatch: '#007acc', bgPreview: '#1e1e1e' },
+  { id: 'purewhite', zh: '极简纯白', en: 'Pure White', swatch: '#0066b8', bgPreview: '#f5f7fa' },
+  { id: 'rose', zh: '樱粉暗夜', en: 'Rose Night', swatch: '#f472b6', bgPreview: '#130c18' },
+  { id: 'aurora', zh: '星海极光', en: 'Aurora Blue', swatch: '#38bdf8', bgPreview: '#0a1426' },
+  { id: 'violet', zh: '暮紫霓虹', en: 'Violet Neon', swatch: '#c084fc', bgPreview: '#140c24' },
+  { id: 'amber', zh: '琥珀曜金', en: 'Amber Gold', swatch: '#fbbf24', bgPreview: '#1a140a' },
+  { id: 'frost', zh: '流光冰白', en: 'Frost Light', swatch: '#64748b', bgPreview: '#e8eef5' },
 ];
 
 export const ConfigModal: React.FC<ConfigModalProps> = ({
   open,
   initialTab,
   onClose,
+  onOpenWelcome,
 }) => {
+  const { lang, setLang, t } = useI18n();
   const [tab, setTab] = useState<ConfigTab>(initialTab);
   const {
     project,
+    theme,
+    setTheme,
+    editorPlacement,
+    setEditorPlacement,
     addRarity,
     updateRarity,
     deleteRarity,
@@ -52,14 +87,22 @@ export const ConfigModal: React.FC<ConfigModalProps> = ({
     deleteCustomFieldDef,
   } = useCardStore();
 
-  // Sync tab when modal opens with a specific tab
+  const TABS: Array<{ id: ConfigTab; label: string }> = [
+    { id: 'general', label: t('通用设置', 'General') },
+    { id: 'rarities', label: t('品质 RGB', 'Rarities') },
+    { id: 'classes', label: t('职业/类型', 'Classes') },
+    { id: 'effects', label: t('效果词段', 'Effects') },
+    { id: 'keywords', label: t('关键词', 'Keywords') },
+    { id: 'forms', label: t('形态与字段', 'Forms & Fields') },
+  ];
+
   React.useEffect(() => {
     if (open) setTab(initialTab);
   }, [open, initialTab]);
 
   // Local form states
   const [newRarName, setNewRarName] = useState('');
-  const [newRarRgb, setNewRarRgb] = useState({ r: 244, g: 114, b: 182 });
+  const [newRarRgb, setNewRarRgb] = useState({ r: 56, g: 189, b: 248 });
 
   const [newClsName, setNewClsName] = useState('');
   const [newClsEmoji, setNewClsEmoji] = useState('⚡');
@@ -69,7 +112,7 @@ export const ConfigModal: React.FC<ConfigModalProps> = ({
   const [newEffTemplate, setNewEffTemplate] = useState('造成 {n} 点穿透伤害');
   const [newEffHasVal, setNewEffHasVal] = useState(true);
   const [newEffDefault, setNewEffDefault] = useState(5);
-  const [newEffColor, setNewEffColor] = useState('#ec4899');
+  const [newEffColor, setNewEffColor] = useState('#38bdf8');
   const [newEffCategory, setNewEffCategory] = useState<EffectCategory>('special');
   const [newEffTag, setNewEffTag] = useState('');
 
@@ -81,6 +124,40 @@ export const ConfigModal: React.FC<ConfigModalProps> = ({
   const [newFldName, setNewFldName] = useState('');
   const [newFldType, setNewFldType] = useState<'number' | 'text'>('number');
 
+  const PLACEMENT_OPTIONS: Array<{
+    id: EditorPlacement;
+    zh: string;
+    en: string;
+    descZh: string;
+    descEn: string;
+    icon: React.FC<{ className?: string }>;
+  }> = [
+    {
+      id: 'right',
+      zh: '右侧停靠',
+      en: 'Dock Right',
+      descZh: '点击卡牌在右侧滑出编辑栏',
+      descEn: 'Slide editor panel on the right side',
+      icon: PanelRight,
+    },
+    {
+      id: 'left',
+      zh: '左侧停靠',
+      en: 'Dock Left',
+      descZh: '点击卡牌在左侧滑出编辑栏',
+      descEn: 'Slide editor panel on the left side',
+      icon: PanelLeft,
+    },
+    {
+      id: 'modal',
+      zh: '居中弹窗',
+      en: 'Center Modal',
+      descZh: '以悬浮弹窗编辑，不挤压卡墙',
+      descEn: 'Edit in a centered modal over the gallery',
+      icon: Square,
+    },
+  ];
+
   return (
     <AnimatePresence>
       {open && (
@@ -88,7 +165,7 @@ export const ConfigModal: React.FC<ConfigModalProps> = ({
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/35 backdrop-blur-md"
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/45 backdrop-blur-md"
           onClick={onClose}
         >
           <GlassPanel
@@ -98,40 +175,42 @@ export const ConfigModal: React.FC<ConfigModalProps> = ({
             exit={{ opacity: 0, scale: 0.94, y: 16 }}
             transition={IOS_SHEET}
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-2xl max-h-[84vh] rounded-[30px] flex flex-col overflow-hidden"
+            className="w-full max-w-2xl max-h-[85vh] rounded-[30px] flex flex-col overflow-hidden"
           >
             {/* Header */}
-            <div className="px-5 py-3.5 border-b border-white/20 flex items-center justify-between">
-              <h3 className="text-sm font-bold">自定义规则库与配置</h3>
+            <div className="px-5 py-3.5 border-b border-[var(--cf-border)] flex items-center justify-between">
+              <h3 className="text-sm font-bold">
+                {t('设置与规则库', 'Settings & Rules')}
+              </h3>
               <button
                 onClick={onClose}
-                className="p-1.5 rounded-full hover:bg-black/10 dark:hover:bg-white/10 cursor-pointer"
+                className="p-1.5 rounded-full hover:bg-black/15 cursor-pointer opacity-75 hover:opacity-100"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
-            {/* iOS Segmented Control Tabs */}
+            {/* Theme-aware Segmented Control Tabs */}
             <div className="px-5 pt-3">
-              <div className="inline-flex flex-wrap p-1 rounded-2xl bg-black/6 dark:bg-white/10 gap-1 w-full">
-                {TABS.map((t) => {
-                  const active = tab === t.id;
+              <div className="inline-flex flex-wrap p-1 rounded-2xl bg-black/15 border border-[var(--cf-border)] gap-1 w-full">
+                {TABS.map((tItem) => {
+                  const active = tab === tItem.id;
                   return (
                     <button
-                      key={t.id}
-                      onClick={() => setTab(t.id)}
-                      className={`relative flex-1 min-w-[92px] py-1.5 px-2 text-xs font-medium rounded-xl cursor-pointer transition-colors ${
-                        active ? 'text-white' : 'text-pink-200/60 hover:text-pink-100'
+                      key={tItem.id}
+                      onClick={() => setTab(tItem.id)}
+                      className={`relative flex-1 min-w-[82px] py-1.5 px-2 text-xs font-medium rounded-xl cursor-pointer transition-colors ${
+                        active ? 'text-white' : 'opacity-65 hover:opacity-100'
                       }`}
                     >
                       {active && (
                         <motion.span
                           layoutId="config-tab-pill"
                           transition={IOS_SPRING}
-                          className="absolute inset-0 rounded-xl bg-pink-500/80 shadow-sm"
+                          className="absolute inset-0 rounded-xl liquid-btn-primary shadow-sm"
                         />
                       )}
-                      <span className="relative z-10">{t.label}</span>
+                      <span className="relative z-10">{tItem.label}</span>
                     </button>
                   );
                 })}
@@ -140,6 +219,132 @@ export const ConfigModal: React.FC<ConfigModalProps> = ({
 
             {/* Tab Content */}
             <div className="flex-1 overflow-y-auto p-5 space-y-4">
+              {/* 0. General Settings (Language, Theme, Card Editor Placement, Welcome) */}
+              {tab === 'general' && (
+                <div className="space-y-5">
+                  {/* Language Switcher */}
+                  <div className="space-y-2">
+                    <div className="flex items-center gap-1.5 text-xs font-semibold">
+                      <Globe className="w-3.5 h-3.5 text-[var(--cf-accent-1)]" />
+                      {t('界面语言', 'Language')}
+                    </div>
+                    <div className="grid grid-cols-2 gap-2">
+                      {(
+                        [
+                          { id: 'zh', label: '简体中文', sub: 'Chinese (Simplified)' },
+                          { id: 'en', label: 'English', sub: '英语界面' },
+                        ] as const
+                      ).map((opt) => {
+                        const active = lang === opt.id;
+                        return (
+                          <button
+                            key={opt.id}
+                            onClick={() => setLang(opt.id)}
+                            className={`p-3 rounded-2xl border text-left cursor-pointer transition-all ${
+                              active
+                                ? 'border-[var(--cf-accent-1)] bg-[var(--cf-accent-1)]/15'
+                                : 'border-[var(--cf-border)] bg-black/15 hover:bg-black/25'
+                            }`}
+                          >
+                            <div className="text-xs font-bold">{opt.label}</div>
+                            <div className="text-[11px] opacity-60 mt-0.5">
+                              {opt.sub}
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {/* Card Editor Placement */}
+                  <div className="space-y-2 pt-3 border-t border-[var(--cf-border)]">
+                    <div className="text-xs font-semibold">
+                      {t('卡牌编辑框出现方式', 'Card Editor Placement')}
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                      {PLACEMENT_OPTIONS.map((opt) => {
+                        const Icon = opt.icon;
+                        const active = editorPlacement === opt.id;
+                        return (
+                          <button
+                            key={opt.id}
+                            onClick={() => setEditorPlacement(opt.id)}
+                            className={`p-3 rounded-2xl border text-left cursor-pointer transition-all space-y-1 ${
+                              active
+                                ? 'border-[var(--cf-accent-1)] bg-[var(--cf-accent-1)]/15'
+                                : 'border-[var(--cf-border)] bg-black/15 hover:bg-black/25'
+                            }`}
+                          >
+                            <div className="flex items-center gap-1.5 text-xs font-bold">
+                              <Icon className="w-3.5 h-3.5 text-[var(--cf-accent-1)]" />
+                              {t(opt.zh, opt.en)}
+                            </div>
+                            <div className="text-[11px] opacity-60 leading-snug">
+                              {t(opt.descZh, opt.descEn)}
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {/* Theme Picker */}
+                  <div className="space-y-2 pt-3 border-t border-[var(--cf-border)]">
+                    <div className="text-xs font-semibold">
+                      {t('界面主题风格', 'Appearance Theme')}
+                    </div>
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                      {THEME_ITEMS.map((item) => {
+                        const active = theme === item.id;
+                        return (
+                          <button
+                            key={item.id}
+                            onClick={() => setTheme(item.id)}
+                            className={`p-2.5 rounded-2xl border text-left cursor-pointer transition-all flex items-center gap-2 ${
+                              active
+                                ? 'border-[var(--cf-accent-1)] bg-[var(--cf-accent-1)]/15'
+                                : 'border-[var(--cf-border)] bg-black/15 hover:bg-black/25'
+                            }`}
+                          >
+                            <span
+                              className="w-6 h-6 rounded-full shrink-0 border border-white/25 flex items-center justify-center"
+                              style={{ background: item.bgPreview }}
+                            >
+                              <span
+                                className="w-2.5 h-2.5 rounded-full"
+                                style={{ background: item.swatch }}
+                              />
+                            </span>
+                            <span className="text-xs font-medium truncate">
+                              {t(item.zh, item.en)}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {/* Welcome Screen shortcut */}
+                  {onOpenWelcome && (
+                    <div className="pt-3 border-t border-[var(--cf-border)] flex items-center justify-between gap-3">
+                      <div className="text-xs opacity-70">
+                        {t('全屏矩阵启动页', 'Full-screen Matrix Welcome Screen')}
+                      </div>
+                      <GlassButton
+                        size="xs"
+                        onClick={() => {
+                          onClose();
+                          onOpenWelcome();
+                        }}
+                      >
+                        <Sparkles className="w-3.5 h-3.5" />
+                        {t('打开启动页', 'Open Welcome')}
+                      </GlassButton>
+                    </div>
+                  )}
+                </div>
+              )}
+
               {/* 1. Rarities with RGB */}
               {tab === 'rarities' && (
                 <>
@@ -147,7 +352,7 @@ export const ConfigModal: React.FC<ConfigModalProps> = ({
                     {project.rarities.map((r) => (
                       <div
                         key={r.id}
-                        className="p-3 rounded-2xl bg-white/45 dark:bg-white/8 border border-white/25 flex flex-wrap items-center gap-2.5"
+                        className="p-3 rounded-2xl bg-black/15 border border-[var(--cf-border)] flex flex-wrap items-center gap-2.5"
                       >
                         <input
                           type="color"
@@ -187,8 +392,14 @@ export const ConfigModal: React.FC<ConfigModalProps> = ({
                           ))}
                         </div>
                         <span
-                          className="px-2 py-0.5 rounded-full text-[10px] font-mono ml-auto border border-white/30"
-                          style={{ backgroundColor: rgbToCss(r.rgb), color: '#0f172a' }}
+                          className="px-2 py-0.5 rounded-full text-[10px] font-mono ml-auto border border-black/15"
+                          style={{
+                            backgroundColor: rgbToCss(r.rgb),
+                            color:
+                              0.299 * r.rgb.r + 0.587 * r.rgb.g + 0.114 * r.rgb.b > 155
+                                ? '#0f172a'
+                                : '#ffffff',
+                          }}
                         >
                           {rgbToHex(r.rgb)}
                         </span>
@@ -204,7 +415,7 @@ export const ConfigModal: React.FC<ConfigModalProps> = ({
                   </div>
 
                   {/* Add Rarity */}
-                  <div className="p-3 rounded-2xl bg-pink-500/10 border border-pink-400/20 flex flex-wrap items-center gap-2">
+                  <div className="p-3 rounded-2xl bg-[var(--cf-accent-1)]/10 border border-[var(--cf-accent-1)]/25 flex flex-wrap items-center gap-2">
                     <input
                       type="color"
                       value={rgbToHex(newRarRgb)}
@@ -214,7 +425,7 @@ export const ConfigModal: React.FC<ConfigModalProps> = ({
                     <input
                       value={newRarName}
                       onChange={(e) => setNewRarName(e.target.value)}
-                      placeholder="新品质名称（如：彩/典藏）"
+                      placeholder={t('新品质名称（如：彩/典藏）', 'New rarity name...')}
                       className="liquid-input flex-1 min-w-[140px] px-3 py-1.5 text-xs rounded-xl"
                     />
                     <GlassButton
@@ -227,7 +438,7 @@ export const ConfigModal: React.FC<ConfigModalProps> = ({
                       }}
                     >
                       <Plus className="w-3.5 h-3.5" />
-                      新增品质
+                      {t('新增品质', 'Add Rarity')}
                     </GlassButton>
                   </div>
                 </>
@@ -240,7 +451,7 @@ export const ConfigModal: React.FC<ConfigModalProps> = ({
                     {project.classes.map((c) => (
                       <div
                         key={c.id}
-                        className="p-2.5 rounded-2xl bg-white/45 dark:bg-white/8 border border-white/25 flex items-center gap-2"
+                        className="p-2.5 rounded-2xl bg-black/15 border border-[var(--cf-border)] flex items-center gap-2"
                       >
                         <input
                           value={c.emoji}
@@ -275,7 +486,7 @@ export const ConfigModal: React.FC<ConfigModalProps> = ({
                     ))}
                   </div>
 
-                  <div className="p-3 rounded-2xl bg-pink-500/10 border border-pink-400/20 flex flex-wrap items-center gap-2">
+                  <div className="p-3 rounded-2xl bg-[var(--cf-accent-1)]/10 border border-[var(--cf-accent-1)]/25 flex flex-wrap items-center gap-2">
                     <input
                       value={newClsEmoji}
                       onChange={(e) => setNewClsEmoji(e.target.value)}
@@ -290,7 +501,7 @@ export const ConfigModal: React.FC<ConfigModalProps> = ({
                     <input
                       value={newClsName}
                       onChange={(e) => setNewClsName(e.target.value)}
-                      placeholder="新职业/卡牌类型名称..."
+                      placeholder={t('新职业/卡牌类型名称...', 'New class / type name...')}
                       className="liquid-input flex-1 min-w-[140px] px-3 py-1.5 text-xs rounded-xl"
                     />
                     <GlassButton
@@ -307,7 +518,7 @@ export const ConfigModal: React.FC<ConfigModalProps> = ({
                       }}
                     >
                       <Plus className="w-3.5 h-3.5" />
-                      新增
+                      {t('新增', 'Add')}
                     </GlassButton>
                   </div>
                 </>
@@ -316,27 +527,30 @@ export const ConfigModal: React.FC<ConfigModalProps> = ({
               {/* 3. Custom Special Effect Templates */}
               {tab === 'effects' && (
                 <>
-                  <div className="p-3 rounded-2xl bg-pink-500/10 border border-pink-400/20 space-y-2">
+                  <div className="p-3 rounded-2xl bg-[var(--cf-accent-1)]/10 border border-[var(--cf-accent-1)]/25 space-y-2">
                     <div className="text-xs font-semibold">
-                      新增特殊效果词段（用 {'{n}'} 代表可调数值）
+                      {t(
+                        '新增特殊效果词段（用 {n} 代表可调数值）',
+                        'Add Effect Segment (use {n} for numeric value)'
+                      )}
                     </div>
                     <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                       <input
                         value={newEffLabel}
                         onChange={(e) => setNewEffLabel(e.target.value)}
-                        placeholder="按钮简称（如：穿透）"
+                        placeholder={t('按钮简称（如：穿透）', 'Label (e.g. Pierce)')}
                         className="liquid-input px-2.5 py-1.5 text-xs rounded-xl"
                       />
                       <input
                         value={newEffTemplate}
                         onChange={(e) => setNewEffTemplate(e.target.value)}
-                        placeholder="模板如：造成 {n} 点穿透伤害"
+                        placeholder={t('模板如：造成 {n} 点穿透伤害', 'Template: Deal {n} piercing dmg')}
                         className="liquid-input sm:col-span-2 px-2.5 py-1.5 text-xs rounded-xl"
                       />
                       <input
                         value={newEffTag}
                         onChange={(e) => setNewEffTag(e.target.value)}
-                        placeholder="自动附带Tag(可选)"
+                        placeholder={t('自动附带Tag(可选)', 'Auto Tag (optional)')}
                         className="liquid-input px-2.5 py-1.5 text-xs rounded-xl"
                       />
                     </div>
@@ -347,11 +561,11 @@ export const ConfigModal: React.FC<ConfigModalProps> = ({
                           checked={newEffHasVal}
                           onChange={(e) => setNewEffHasVal(e.target.checked)}
                         />
-                        带数值 {'{n}'}
+                        {t('带数值 {n}', 'Has value {n}')}
                       </label>
                       {newEffHasVal && (
                         <label className="inline-flex items-center gap-1">
-                          默认值
+                          {t('默认值', 'Default')}
                           <input
                             type="number"
                             value={newEffDefault}
@@ -369,10 +583,10 @@ export const ConfigModal: React.FC<ConfigModalProps> = ({
                         }
                         className="liquid-input px-2 py-1 rounded-lg text-xs"
                       >
-                        <option value="offense">进攻</option>
-                        <option value="defense">防御</option>
-                        <option value="support">辅助</option>
-                        <option value="special">特殊</option>
+                        <option value="offense">{t('进攻', 'Offense')}</option>
+                        <option value="defense">{t('防御', 'Defense')}</option>
+                        <option value="support">{t('辅助', 'Support')}</option>
+                        <option value="special">{t('特殊', 'Special')}</option>
                       </select>
                       <input
                         type="color"
@@ -400,38 +614,38 @@ export const ConfigModal: React.FC<ConfigModalProps> = ({
                         }}
                       >
                         <Plus className="w-3.5 h-3.5" />
-                        添加到词段栏
+                        {t('添加到词段栏', 'Add Segment')}
                       </GlassButton>
                     </div>
                   </div>
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                    {project.effectTemplates.map((t) => (
+                    {project.effectTemplates.map((tpl) => (
                       <div
-                        key={t.id}
-                        className="p-2.5 rounded-2xl bg-white/45 dark:bg-white/8 border border-white/25 flex items-center justify-between gap-2"
+                        key={tpl.id}
+                        className="p-2.5 rounded-2xl bg-black/15 border border-[var(--cf-border)] flex items-center justify-between gap-2"
                       >
                         <div className="min-w-0">
                           <div className="flex items-center gap-1.5">
                             <span
                               className="w-2.5 h-2.5 rounded-full shrink-0"
-                              style={{ backgroundColor: t.color }}
+                              style={{ backgroundColor: tpl.color }}
                             />
                             <span className="text-xs font-semibold truncate">
-                              {t.label}
+                              {tpl.label}
                             </span>
-                            {t.autoTag && (
-                              <span className="text-[10px] px-1.5 rounded-full bg-black/8 dark:bg-white/10">
-                                #{t.autoTag}
+                            {tpl.autoTag && (
+                              <span className="text-[10px] px-1.5 rounded-full bg-black/15 border border-[var(--cf-border)]">
+                                #{tpl.autoTag}
                               </span>
                             )}
                           </div>
                           <div className="text-[11px] opacity-65 truncate mt-0.5">
-                            {t.template}
+                            {tpl.template}
                           </div>
                         </div>
                         <button
-                          onClick={() => deleteEffectTemplate(t.id)}
+                          onClick={() => deleteEffectTemplate(tpl.id)}
                           className="p-1.5 rounded-lg text-rose-500 hover:bg-rose-500/15 cursor-pointer shrink-0"
                         >
                           <Trash2 className="w-3.5 h-3.5" />
@@ -445,7 +659,7 @@ export const ConfigModal: React.FC<ConfigModalProps> = ({
               {/* 4. Keywords */}
               {tab === 'keywords' && (
                 <>
-                  <div className="p-3 rounded-2xl bg-pink-500/10 border border-pink-400/20 flex flex-wrap gap-2">
+                  <div className="p-3 rounded-2xl bg-[var(--cf-accent-1)]/10 border border-[var(--cf-accent-1)]/25 flex flex-wrap gap-2">
                     <input
                       type="color"
                       value={newKwColor}
@@ -455,13 +669,13 @@ export const ConfigModal: React.FC<ConfigModalProps> = ({
                     <input
                       value={newKwName}
                       onChange={(e) => setNewKwName(e.target.value)}
-                      placeholder="关键词名称（如：保留、易伤）"
+                      placeholder={t('关键词名称（如：保留、易伤）', 'Keyword name...')}
                       className="liquid-input w-36 px-2.5 py-1.5 text-xs rounded-xl"
                     />
                     <input
                       value={newKwDesc}
                       onChange={(e) => setNewKwDesc(e.target.value)}
-                      placeholder="关键词说明..."
+                      placeholder={t('关键词说明...', 'Description...')}
                       className="liquid-input flex-1 min-w-[160px] px-2.5 py-1.5 text-xs rounded-xl"
                     />
                     <GlassButton
@@ -479,7 +693,7 @@ export const ConfigModal: React.FC<ConfigModalProps> = ({
                       }}
                     >
                       <Plus className="w-3.5 h-3.5" />
-                      添加
+                      {t('添加', 'Add')}
                     </GlassButton>
                   </div>
 
@@ -487,7 +701,7 @@ export const ConfigModal: React.FC<ConfigModalProps> = ({
                     {project.keywords.map((kw) => (
                       <div
                         key={kw.id}
-                        className="p-2.5 rounded-2xl bg-white/45 dark:bg-white/8 border border-white/25 flex items-center gap-2"
+                        className="p-2.5 rounded-2xl bg-black/15 border border-[var(--cf-border)] flex items-center gap-2"
                       >
                         <input
                           type="color"
@@ -528,13 +742,16 @@ export const ConfigModal: React.FC<ConfigModalProps> = ({
                 <div className="space-y-5">
                   <div className="space-y-2">
                     <div className="text-xs font-semibold">
-                      卡牌形态列表（对应兼容 JSON 的 forms）
+                      {t(
+                        '卡牌形态列表（支持多形态变体）',
+                        'Card Forms (Multi-variant support)'
+                      )}
                     </div>
                     <div className="flex flex-wrap gap-1.5">
                       {project.forms.map((f) => (
                         <span
                           key={f}
-                          className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs bg-violet-500/15 text-violet-700 dark:text-violet-200 font-medium"
+                          className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs bg-[var(--cf-accent-1)]/18 text-[var(--cf-accent-1)] border border-[var(--cf-accent-1)]/35 font-medium"
                         >
                           {f}
                           {project.forms.length > 1 && (
@@ -552,7 +769,7 @@ export const ConfigModal: React.FC<ConfigModalProps> = ({
                       <input
                         value={newFormName}
                         onChange={(e) => setNewFormName(e.target.value)}
-                        placeholder="新增形态名称（如：觉醒、过载）..."
+                        placeholder={t('新增形态名称（如：觉醒、过载）...', 'New form name...')}
                         className="liquid-input flex-1 px-3 py-1.5 text-xs rounded-xl"
                       />
                       <GlassButton
@@ -565,20 +782,23 @@ export const ConfigModal: React.FC<ConfigModalProps> = ({
                         }}
                       >
                         <Plus className="w-3.5 h-3.5" />
-                        添加形态
+                        {t('添加形态', 'Add Form')}
                       </GlassButton>
                     </div>
                   </div>
 
-                  <div className="space-y-2 pt-3 border-t border-white/20">
+                  <div className="space-y-2 pt-3 border-t border-[var(--cf-border)]">
                     <div className="text-xs font-semibold">
-                      自定义扩展字段（会同步出现在编辑面板与 MD / Excel 导表中）
+                      {t(
+                        '自定义扩展字段（同步出现在编辑面板与 MD / Excel 导表中）',
+                        'Custom Fields (Synced to editor & MD / Excel exports)'
+                      )}
                     </div>
                     <div className="flex gap-2">
                       <input
                         value={newFldName}
                         onChange={(e) => setNewFldName(e.target.value)}
-                        placeholder="字段名称（如：冷却回合、耐久度）"
+                        placeholder={t('字段名称（如：冷却回合、耐久度）', 'Field name (e.g. Cooldown)')}
                         className="liquid-input flex-1 px-3 py-1.5 text-xs rounded-xl"
                       />
                       <select
@@ -588,8 +808,8 @@ export const ConfigModal: React.FC<ConfigModalProps> = ({
                         }
                         className="liquid-input px-2.5 py-1.5 text-xs rounded-xl"
                       >
-                        <option value="number">数值</option>
-                        <option value="text">文本</option>
+                        <option value="number">{t('数值', 'Number')}</option>
+                        <option value="text">{t('文本', 'Text')}</option>
                       </select>
                       <GlassButton
                         variant="primary"
@@ -606,7 +826,7 @@ export const ConfigModal: React.FC<ConfigModalProps> = ({
                         }}
                       >
                         <Plus className="w-3.5 h-3.5" />
-                        添加字段
+                        {t('添加字段', 'Add Field')}
                       </GlassButton>
                     </div>
 
@@ -614,12 +834,12 @@ export const ConfigModal: React.FC<ConfigModalProps> = ({
                       {project.customFieldDefs.map((fld) => (
                         <div
                           key={fld.id}
-                          className="p-2 rounded-xl bg-white/40 dark:bg-white/8 flex items-center justify-between text-xs"
+                          className="p-2 rounded-xl bg-black/15 border border-[var(--cf-border)] flex items-center justify-between text-xs"
                         >
                           <span>
                             <strong>{fld.name}</strong>{' '}
                             <span className="opacity-60">
-                              ({fld.type === 'number' ? '数值' : '文本'})
+                              ({fld.type === 'number' ? t('数值', 'Number') : t('文本', 'Text')})
                             </span>
                           </span>
                           <button
@@ -632,7 +852,10 @@ export const ConfigModal: React.FC<ConfigModalProps> = ({
                       ))}
                       {project.customFieldDefs.length === 0 && (
                         <p className="text-[11px] opacity-55">
-                          暂无自定义扩展字段（费用/攻击/格挡/治疗已内置）
+                          {t(
+                            '暂无自定义扩展字段（费用/攻击/格挡/治疗已内置）',
+                            'No custom fields yet (Cost / Attack / Block / Heal are built-in)'
+                          )}
                         </p>
                       )}
                     </div>

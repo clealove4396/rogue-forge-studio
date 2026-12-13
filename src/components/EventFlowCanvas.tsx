@@ -9,6 +9,7 @@ import {
   ZoomOut,
 } from 'lucide-react';
 import { EventOutcomeType, EventStage, GameEvent } from '../types/card';
+import { useI18n } from '../utils/i18n';
 import { GlassButton } from './LiquidGlass';
 
 const MIN_ZOOM = 0.35;
@@ -106,6 +107,7 @@ export const EventFlowCanvas: React.FC<EventFlowCanvasProps> = ({
   onDeleteStage,
   onAutoLayout,
 }) => {
+  const { t } = useI18n();
   const containerRef = useRef<HTMLDivElement | null>(null);
   const [pan, setPan] = useState({ x: 0, y: 0 });
   const [zoom, setZoom] = useState(1);
@@ -455,7 +457,7 @@ export const EventFlowCanvas: React.FC<EventFlowCanvasProps> = ({
             }}
           >
             <Plus className="w-3.5 h-3.5" />
-            新增节点
+            {t('新增节点', 'Add Node')}
           </GlassButton>
           <GlassButton
             size="xs"
@@ -466,7 +468,7 @@ export const EventFlowCanvas: React.FC<EventFlowCanvasProps> = ({
             }}
           >
             <LayoutGrid className="w-3 h-3" />
-            自动排布
+            {t('自动排布', 'Auto Layout')}
           </GlassButton>
           <GlassButton
             size="xs"
@@ -474,10 +476,10 @@ export const EventFlowCanvas: React.FC<EventFlowCanvasProps> = ({
               setPan({ x: 0, y: 0 });
               setZoom(1);
             }}
-            title="回到画布原点并重置缩放"
+            title={t('回到画布原点并重置缩放', 'Reset pan & zoom')}
           >
             <Crosshair className="w-3 h-3" />
-            重置视图
+            {t('重置视图', 'Reset View')}
           </GlassButton>
 
           {/* Zoom Controls */}

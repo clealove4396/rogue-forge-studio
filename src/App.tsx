@@ -6,14 +6,13 @@ import {
   Compass,
   Download,
   Gem,
-  HelpCircle,
   Layers,
   LayoutGrid,
   List,
   Plus,
   Search,
+  Settings,
   Skull,
-  SlidersHorizontal,
   Sparkles,
   Upload,
   X,
@@ -21,10 +20,10 @@ import {
 import {
   type GridCols,
   type SortBy,
-  type ThemeId,
   useCardStore,
 } from './store/useCardStore';
 import { renderCardDescription, StudioModule } from './types/card';
+import { useI18n } from './utils/i18n';
 import {
   GlassButton,
   GlassPanel,
@@ -49,6 +48,7 @@ import {
   createCloudRoom,
   fetchCloudRoom,
   fetchCloudRoomMeta,
+  leaveCloudRoomPresence,
   pushCloudRoom,
 } from './utils/cloudSync';
 
@@ -75,37 +75,29 @@ function readGuideSeen(): boolean {
   }
 }
 
-const THEMES: Array<{ id: ThemeId; name: string; swatch: string }> = [
-  { id: 'vscode', name: 'VS Code 深色', swatch: '#007acc' },
-  { id: 'purewhite', name: '极简纯白', swatch: '#ffffff' },
-  { id: 'rose', name: '樱粉暗夜', swatch: '#f472b6' },
-  { id: 'aurora', name: '星海极光', swatch: '#38bdf8' },
-  { id: 'violet', name: '暮紫霓虹', swatch: '#c084fc' },
-  { id: 'amber', name: '琥珀曜金', swatch: '#fbbf24' },
-  { id: 'frost', name: '流光冰白', swatch: '#e2e8f0' },
-];
-
-const COL_OPTIONS: Array<{ value: GridCols; label: string }> = [
-  { value: 'auto', label: '自动' },
-  { value: 3, label: '3列' },
-  { value: 4, label: '4列' },
-  { value: 5, label: '5列' },
-  { value: 6, label: '6列' },
+const COL_OPTIONS: Array<{ value: GridCols; zh: string; en: string }> = [
+  { value: 'auto', zh: '自动', en: 'Auto' },
+  { value: 3, zh: '3列', en: '3C' },
+  { value: 4, zh: '4列', en: '4C' },
+  { value: 5, zh: '5列', en: '5C' },
+  { value: 6, zh: '6列', en: '6C' },
 ];
 
 const MODULES: Array<{
   id: StudioModule;
-  label: string;
+  zh: string;
+  en: string;
   icon: React.FC<{ className?: string }>;
 }> = [
-  { id: 'cards', label: '卡牌', icon: Layers },
-  { id: 'events', label: '事件', icon: Compass },
-  { id: 'backpack', label: '背包', icon: Backpack },
-  { id: 'enemies', label: '敌人', icon: Skull },
-  { id: 'relics', label: '遗物', icon: Gem },
+  { id: 'cards', zh: '卡牌', en: 'Cards', icon: Layers },
+  { id: 'events', zh: '事件', en: 'Events', icon: Compass },
+  { id: 'backpack', zh: '背包', en: 'Bag', icon: Backpack },
+  { id: 'enemies', zh: '敌人', en: 'Enemies', icon: Skull },
+  { id: 'relics', zh: '遗物', en: 'Relics', icon: Gem },
 ];
 
 export default function App() {
+  const { t } = useI18n();
   const {
     project,
     hydrated,
@@ -114,6 +106,7 @@ export default function App() {
     activeModule,
     selectedCardId,
     theme,
+    editorPlacement,
     viewMode,
     gridCols,
     searchQuery,
@@ -124,7 +117,6 @@ export default function App() {
     sortBy,
     hydrate,
     setActiveModule,
-    setTheme,
     setViewMode,
     setGridCols,
     setProjectName,
@@ -143,7 +135,7 @@ export default function App() {
 
   const [editorOpen, setEditorOpen] = useState(false);
   const [configOpen, setConfigOpen] = useState(false);
-  const [configTab, setConfigTab] = useState<ConfigTab>('rarities');
+  const [configTab, setConfigTab] = useState<ConfigTab>('general');
   const [exportOpen, setExportOpen] = useState(false);
   const [cloudOpen, setCloudOpen] = useState(false);
   const [guideOpen, setGuideOpen] = useState<boolean>(() => !readGuideSeen());
@@ -192,6 +184,7 @@ export default function App() {
           version: meta.version,
           updatedAt: meta.updatedAt,
           autoSync: true,
+          onlineCount: meta.onlineCount ?? 1,
         });
         showToast(`云端房间 ${meta.code} 已创建`);
       } catch (err) {
@@ -220,6 +213,7 @@ export default function App() {
           version: full.version,
           updatedAt: full.updatedAt,
           autoSync: true,
+          onlineCount: full.onlineCount ?? 1,
         });
         setGuideOpen(false);
         showToast(`已加入房间 ${full.code}（v${full.version}）`);
@@ -248,6 +242,7 @@ export default function App() {
         ...roomSession,
         version: full.version,
         updatedAt: full.updatedAt,
+        onlineCount: full.onlineCount ?? roomSession.onlineCount ?? 1,
       });
       showToast(`已拉取云端最新版本 (v${full.version})`);
     } catch (err) {
@@ -276,6 +271,7 @@ export default function App() {
           ...roomSession,
           version: meta.version,
           updatedAt: meta.updatedAt,
+          onlineCount: meta.onlineCount ?? roomSession.onlineCount ?? 1,
         });
         showToast(`已推送到云端 (v${meta.version})`);
       } catch (err) {
@@ -324,6 +320,7 @@ export default function App() {
           ...roomSession,
           version: meta.version,
           updatedAt: meta.updatedAt,
+          onlineCount: meta.onlineCount ?? roomSession.onlineCount ?? 1,
         });
       } catch (err) {
         setCloudError(err instanceof Error ? err.message : '自动同步冲突');
@@ -335,16 +332,26 @@ export default function App() {
     return () => clearTimeout(timer);
   }, [hydrated, project.updatedAt, roomSession, persistSession]);
 
-  // Background poll for remote updates every 6 seconds
+  // Cleanly remove presence when closing tab
   useEffect(() => {
-    if (!hydrated || !roomSession || !roomSession.autoSync) return;
+    if (!roomSession) return;
+    const onBeforeUnload = () => {
+      leaveCloudRoomPresence(roomSession.code);
+    };
+    window.addEventListener('beforeunload', onBeforeUnload);
+    return () => window.removeEventListener('beforeunload', onBeforeUnload);
+  }, [roomSession]);
+
+  // Background poll for remote updates & online presence every 6 seconds
+  useEffect(() => {
+    if (!hydrated || !roomSession) return;
     const interval = setInterval(async () => {
       try {
         const meta = await fetchCloudRoomMeta(
           roomSession.code,
           roomSession.passcode || undefined
         );
-        if (meta.version > roomSession.version) {
+        if (roomSession.autoSync && meta.version > roomSession.version) {
           const full = await fetchCloudRoom(
             roomSession.code,
             roomSession.passcode || undefined
@@ -356,9 +363,18 @@ export default function App() {
             ...roomSession,
             version: full.version,
             updatedAt: full.updatedAt,
+            onlineCount: full.onlineCount ?? meta.onlineCount ?? 1,
           });
           setCloudError(null);
           showToast(`已同步协作者更新 (v${full.version})`);
+        } else if (
+          typeof meta.onlineCount === 'number' &&
+          meta.onlineCount !== roomSession.onlineCount
+        ) {
+          persistSession({
+            ...roomSession,
+            onlineCount: meta.onlineCount,
+          });
         }
       } catch {
         // silent background poll retry
@@ -554,7 +570,9 @@ export default function App() {
                 }`}
               />
               <span>
-                {saveStatus === 'saving' || !hydrated ? '保存中' : `已保存 ${savedTime}`}
+                {saveStatus === 'saving' || !hydrated
+                  ? t('保存中', 'Saving')
+                  : t(`已保存 ${savedTime}`, `Saved ${savedTime}`)}
               </span>
             </span>
           </div>
@@ -583,7 +601,7 @@ export default function App() {
                     />
                   )}
                   <Icon className="w-3.5 h-3.5 relative z-10" />
-                  <span className="relative z-10">{m.label}</span>
+                  <span className="relative z-10">{t(m.zh, m.en)}</span>
                   <span
                     className={`relative z-10 text-[10px] hidden md:inline ${
                       active ? 'opacity-85' : 'opacity-50'
@@ -596,30 +614,8 @@ export default function App() {
             })}
           </nav>
 
-          {/* Right: Themes + Import/Config/Export */}
+          {/* Right: Import / Cloud Room / Settings / Export */}
           <div className="flex items-center gap-1.5 flex-wrap">
-            <div
-              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-black/15 border border-[var(--cf-border)]"
-              title="切换界面主题"
-            >
-              {THEMES.map((t) => {
-                const active = theme === t.id;
-                return (
-                  <button
-                    key={t.id}
-                    onClick={() => setTheme(t.id)}
-                    title={t.name}
-                    className={`w-3.5 h-3.5 rounded-full cursor-pointer transition-transform ${
-                      active
-                        ? 'scale-125 ring-2 ring-white/80'
-                        : 'opacity-65 hover:opacity-100 hover:scale-110'
-                    }`}
-                    style={{ backgroundColor: t.swatch }}
-                  />
-                );
-              })}
-            </div>
-
             <input
               ref={importInputRef}
               type="file"
@@ -634,31 +630,48 @@ export default function App() {
             <GlassButton
               size="xs"
               onClick={() => importInputRef.current?.click()}
-              title="导入 JSON 文件（支持拖拽至页面）"
+              title={t('导入 JSON 文件（支持拖拽至页面）', 'Import JSON (or drag & drop)')}
             >
               <Upload className="w-3.5 h-3.5" />
-              导入
+              {t('导入', 'Import')}
             </GlassButton>
 
             <GlassButton
               size="xs"
               variant={roomSession ? 'primary' : 'default'}
               onClick={() => setCloudOpen(true)}
-              title="云端协作房间（通过房间码共享与同步）"
+              title={t('云端协作房间（通过房间码共享与同步）', 'Cloud Room Sync')}
             >
-              <Cloud className="w-3.5 h-3.5" />
-              {roomSession ? `房间 ${roomSession.code}` : '云端房间'}
+              {roomSession ? (
+                <span
+                  className={`w-1.5 h-1.5 rounded-full ${
+                    cloudError
+                      ? 'bg-rose-300'
+                      : cloudSyncing
+                        ? 'bg-amber-300 animate-pulse'
+                        : 'bg-emerald-300 animate-pulse'
+                  }`}
+                />
+              ) : (
+                <Cloud className="w-3.5 h-3.5" />
+              )}
+              {roomSession
+                ? t(
+                    `${roomSession.code} · ${roomSession.onlineCount ?? 1}人`,
+                    `${roomSession.code} · ${roomSession.onlineCount ?? 1}`
+                  )
+                : t('云端房间', 'Cloud Room')}
             </GlassButton>
 
             <GlassButton
               size="xs"
               onClick={() => {
-                setConfigTab('rarities');
+                setConfigTab('general');
                 setConfigOpen(true);
               }}
             >
-              <SlidersHorizontal className="w-3.5 h-3.5" />
-              规则库
+              <Settings className="w-3.5 h-3.5" />
+              {t('设置', 'Settings')}
             </GlassButton>
 
             <GlassButton
@@ -667,16 +680,8 @@ export default function App() {
               onClick={() => setExportOpen(true)}
             >
               <Download className="w-3.5 h-3.5" />
-              导出
+              {t('导出', 'Export')}
             </GlassButton>
-
-            <button
-              onClick={() => setGuideOpen(true)}
-              title="查看新手引导"
-              className="p-1.5 rounded-full opacity-65 hover:opacity-100 hover:bg-white/10 transition-colors cursor-pointer"
-            >
-              <HelpCircle className="w-4 h-4" />
-            </button>
 
             {/* Top-right Project Brand Name */}
             <span
@@ -790,7 +795,7 @@ export default function App() {
                           active ? 'liquid-active-chip font-medium' : 'opacity-65 hover:opacity-100'
                         }`}
                       >
-                        {opt.label}
+                        {t(opt.zh, opt.en)}
                       </button>
                     );
                   })}
@@ -831,7 +836,7 @@ export default function App() {
                 }}
               >
                 <Plus className="w-3.5 h-3.5" />
-                新建卡牌
+                {t('新建卡牌', 'New Card')}
               </GlassButton>
             </div>
           </div>
@@ -841,7 +846,11 @@ export default function App() {
       {/* Main Workspace Router */}
       <main className="flex-1 min-h-0 relative z-10 overflow-hidden">
         {activeModule === 'cards' && (
-          <div className="h-full flex overflow-hidden">
+          <div
+            className={`h-full flex overflow-hidden ${
+              editorPlacement === 'left' ? 'flex-row-reverse' : ''
+            }`}
+          >
             <div className="flex-1 min-w-0 h-full">
               <CardGalleryGrid
                 cards={filteredCards}
@@ -860,23 +869,61 @@ export default function App() {
             </div>
 
             <AnimatePresence>
-              {editorOpen && selectedCard && (
+              {editorOpen && selectedCard && editorPlacement !== 'modal' && (
                 <motion.aside
-                  initial={{ opacity: 0, x: 44 }}
+                  initial={{
+                    opacity: 0,
+                    x: editorPlacement === 'left' ? -44 : 44,
+                  }}
                   animate={{ opacity: 1, x: 0 }}
-                  exit={{ opacity: 0, x: 44 }}
+                  exit={{
+                    opacity: 0,
+                    x: editorPlacement === 'left' ? -44 : 44,
+                  }}
                   transition={IOS_SHEET}
-                  className="w-full sm:w-[400px] lg:w-[420px] shrink-0 h-full pr-4 pb-4 pt-2"
+                  className={`w-full sm:w-[400px] lg:w-[420px] shrink-0 h-full pb-4 pt-2 ${
+                    editorPlacement === 'left' ? 'pl-4' : 'pr-4'
+                  }`}
                 >
                   <CardEditorPanel
                     card={selectedCard}
                     onClose={() => setEditorOpen(false)}
-                    onOpenConfig={(t) => {
-                      if (t) setConfigTab(t);
+                    onOpenConfig={(tabId) => {
+                      if (tabId) setConfigTab(tabId);
                       setConfigOpen(true);
                     }}
                   />
                 </motion.aside>
+              )}
+            </AnimatePresence>
+
+            <AnimatePresence>
+              {editorOpen && selectedCard && editorPlacement === 'modal' && (
+                <motion.div
+                  initial={{ opacity: 0 }}
+                  animate={{ opacity: 1 }}
+                  exit={{ opacity: 0 }}
+                  onClick={() => setEditorOpen(false)}
+                  className="fixed inset-0 z-40 flex items-center justify-center p-4 bg-black/45 backdrop-blur-sm"
+                >
+                  <motion.div
+                    initial={{ opacity: 0, scale: 0.94, y: 18 }}
+                    animate={{ opacity: 1, scale: 1, y: 0 }}
+                    exit={{ opacity: 0, scale: 0.95, y: 12 }}
+                    transition={IOS_SHEET}
+                    onClick={(e) => e.stopPropagation()}
+                    className="w-full max-w-lg h-[86vh]"
+                  >
+                    <CardEditorPanel
+                      card={selectedCard}
+                      onClose={() => setEditorOpen(false)}
+                      onOpenConfig={(tabId) => {
+                        if (tabId) setConfigTab(tabId);
+                        setConfigOpen(true);
+                      }}
+                    />
+                  </motion.div>
+                </motion.div>
               )}
             </AnimatePresence>
           </div>
@@ -892,6 +939,7 @@ export default function App() {
         open={configOpen}
         initialTab={configTab}
         onClose={() => setConfigOpen(false)}
+        onOpenWelcome={() => setGuideOpen(true)}
       />
       <ExportModal
         open={exportOpen}
@@ -913,9 +961,10 @@ export default function App() {
           persistSession({ ...roomSession, autoSync: !roomSession.autoSync });
         }}
         onLeaveRoom={() => {
+          if (roomSession) leaveCloudRoomPresence(roomSession.code);
           persistSession(null);
           setCloudError(null);
-          showToast('已断开云端房间连接');
+          showToast(t('已断开云端房间连接', 'Disconnected from cloud room'));
         }}
       />
       <WelcomeGuideModal

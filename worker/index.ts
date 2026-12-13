@@ -26,10 +26,12 @@ interface RoomRow {
   created_at: number;
 }
 
+const PRESENCE_TTL_MS = 25_000;
+
 const CORS_HEADERS: Record<string, string> = {
   'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Methods': 'GET, POST, PUT, OPTIONS',
-  'Access-Control-Allow-Headers': 'Content-Type, X-Room-Passcode',
+  'Access-Control-Allow-Methods': 'GET, POST, PUT, DELETE, OPTIONS',
+  'Access-Control-Allow-Headers': 'Content-Type, X-Room-Passcode, X-Client-Id',
 };
 
 function json(data: unknown, status = 200): Response {
@@ -68,18 +70,72 @@ async function hashPasscode(passcode: string): Promise<string> {
     .join('');
 }
 
+async function touchPresenceAndCount(
+  db: D1Database,
+  roomCode: string,
+  clientId: string | null,
+  now: number
+): Promise<number> {
+  try {
+    const cleanClient = (clientId ?? '').replace(/[^A-Za-z0-9_-]/g, '').slice(0, 32);
+    if (cleanClient) {
+      await db
+        .prepare(
+          'INSERT OR REPLACE INTO room_presence (room_code, client_id, last_seen) VALUES (?, ?, ?)'
+        )
+        .bind(roomCode, cleanClient, now)
+        .run();
+    }
+    const cutoff = now - PRESENCE_TTL_MS;
+    await db
+      .prepare('DELETE FROM room_presence WHERE room_code = ? AND last_seen < ?')
+      .bind(roomCode, cutoff)
+      .run();
+    const res = await db
+      .prepare('SELECT COUNT(*) AS cnt FROM room_presence WHERE room_code = ? AND last_seen >= ?')
+      .bind(roomCode, cutoff)
+      .first<{ cnt: number }>();
+    return Math.max(1, Number(res?.cnt ?? 1));
+  } catch {
+    return 1;
+  }
+}
+
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
 
-    // Handle CORS preflight
     if (request.method === 'OPTIONS' && url.pathname.startsWith('/api/')) {
       return new Response(null, { status: 204, headers: CORS_HEADERS });
     }
 
-    // Health check
     if (url.pathname === '/api/health') {
       return json({ ok: true, service: 'rogue-forge-studio' });
+    }
+
+    const clientId = request.headers.get('X-Client-Id');
+
+    // DELETE /api/rooms/:code/presence — Leave room cleanly
+    const leaveMatch = url.pathname.match(/^\/api\/rooms\/([A-Za-z0-9-]+)\/presence$/);
+    if (leaveMatch && (request.method === 'DELETE' || request.method === 'POST')) {
+      const code = normalizeCode(leaveMatch[1]);
+      const bodyClient =
+        clientId ||
+        url.searchParams.get('clientId') ||
+        '';
+      const cleanClient = bodyClient.replace(/[^A-Za-z0-9_-]/g, '').slice(0, 32);
+      if (cleanClient) {
+        try {
+          await env.DB.prepare(
+            'DELETE FROM room_presence WHERE room_code = ? AND client_id = ?'
+          )
+            .bind(code, cleanClient)
+            .run();
+        } catch {
+          // ignore
+        }
+      }
+      return json({ ok: true });
     }
 
     // POST /api/rooms — Create a new collaborative room
@@ -95,7 +151,6 @@ export default {
         }
 
         const projectStr = JSON.stringify(body.project);
-        // Protect free D1 row size (~2MB practical cap for fast sync)
         if (projectStr.length > 2_500_000) {
           return json({ error: '项目体积超过 2.5MB，请精简部分大尺寸图片后再上传' }, 413);
         }
@@ -144,11 +199,14 @@ export default {
           .bind(code, passcodeHash, projectStr, now, now)
           .run();
 
+        const onlineCount = await touchPresenceAndCount(env.DB, code, clientId, now);
+
         return json({
           code,
           version: 1,
           updatedAt: now,
           hasPasscode: Boolean(passcodeHash),
+          onlineCount,
         });
       } catch (err) {
         console.error('Create room error:', err);
@@ -161,6 +219,7 @@ export default {
     if (roomMatch) {
       const code = normalizeCode(roomMatch[1]);
       const suppliedPass = request.headers.get('X-Room-Passcode') ?? '';
+      const now = Date.now();
 
       if (request.method === 'GET') {
         const row = await env.DB.prepare(
@@ -183,13 +242,15 @@ export default {
           }
         }
 
-        // Fast polling mode: ?meta=1 returns only version & updatedAt
+        const onlineCount = await touchPresenceAndCount(env.DB, code, clientId, now);
+
         if (url.searchParams.get('meta') === '1') {
           return json({
             code: row.code,
             version: row.version,
             updatedAt: row.updated_at,
             hasPasscode: Boolean(row.passcode_hash),
+            onlineCount,
           });
         }
 
@@ -198,6 +259,7 @@ export default {
           version: row.version,
           updatedAt: row.updated_at,
           hasPasscode: Boolean(row.passcode_hash),
+          onlineCount,
           project: JSON.parse(row.project_json),
         });
       }
@@ -251,7 +313,6 @@ export default {
           }
 
           const nextVersion = row.version + 1;
-          const now = Date.now();
 
           await env.DB.prepare(
             'UPDATE rooms SET project_json = ?, version = ?, updated_at = ? WHERE code = ?'
@@ -259,10 +320,13 @@ export default {
             .bind(projectStr, nextVersion, now, code)
             .run();
 
+          const onlineCount = await touchPresenceAndCount(env.DB, code, clientId, now);
+
           return json({
             code,
             version: nextVersion,
             updatedAt: now,
+            onlineCount,
           });
         } catch (err) {
           console.error('Update room error:', err);
@@ -271,7 +335,6 @@ export default {
       }
     }
 
-    // Serve static SPA assets (Workers Static Assets if bound, else edge-cached single-file HTML fallback)
     if (env.ASSETS) {
       return env.ASSETS.fetch(request);
     }

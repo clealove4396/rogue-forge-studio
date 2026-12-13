@@ -15,11 +15,36 @@ export function getCloudApiBase(): string {
   return DEFAULT_CLOUD_API_BASE;
 }
 
+const CLIENT_ID_KEY = 'rogueforge_tab_client_id';
+let cachedClientId: string | null = null;
+
+export function getClientId(): string {
+  if (cachedClientId) return cachedClientId;
+  try {
+    const existing = window.sessionStorage.getItem(CLIENT_ID_KEY);
+    if (existing) {
+      cachedClientId = existing;
+      return existing;
+    }
+    const created =
+      typeof crypto !== 'undefined' && 'randomUUID' in crypto
+        ? crypto.randomUUID().replace(/-/g, '').slice(0, 14)
+        : `c_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
+    window.sessionStorage.setItem(CLIENT_ID_KEY, created);
+    cachedClientId = created;
+    return created;
+  } catch {
+    cachedClientId = `c_${Date.now().toString(36)}`;
+    return cachedClientId;
+  }
+}
+
 export interface RoomMeta {
   code: string;
   version: number;
   updatedAt: number;
   hasPasscode: boolean;
+  onlineCount?: number;
 }
 
 export interface RoomFullResponse extends RoomMeta {
@@ -33,7 +58,10 @@ export async function createCloudRoom(params: {
 }): Promise<RoomMeta> {
   const res = await fetch(`${getCloudApiBase()}/api/rooms`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: {
+      'Content-Type': 'application/json',
+      'X-Client-Id': getClientId(),
+    },
     body: JSON.stringify(params),
   });
   const data = await res.json();
@@ -47,7 +75,9 @@ export async function fetchCloudRoom(
   code: string,
   passcode?: string
 ): Promise<RoomFullResponse> {
-  const headers: Record<string, string> = {};
+  const headers: Record<string, string> = {
+    'X-Client-Id': getClientId(),
+  };
   if (passcode) headers['X-Room-Passcode'] = passcode;
   const res = await fetch(
     `${getCloudApiBase()}/api/rooms/${encodeURIComponent(code.trim().toUpperCase())}`,
@@ -64,7 +94,9 @@ export async function fetchCloudRoomMeta(
   code: string,
   passcode?: string
 ): Promise<RoomMeta> {
-  const headers: Record<string, string> = {};
+  const headers: Record<string, string> = {
+    'X-Client-Id': getClientId(),
+  };
   if (passcode) headers['X-Room-Passcode'] = passcode;
   const res = await fetch(
     `${getCloudApiBase()}/api/rooms/${encodeURIComponent(code.trim().toUpperCase())}?meta=1`,
@@ -86,6 +118,7 @@ export async function pushCloudRoom(params: {
 }): Promise<RoomMeta> {
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
+    'X-Client-Id': getClientId(),
   };
   if (params.passcode) headers['X-Room-Passcode'] = params.passcode;
 
@@ -112,4 +145,19 @@ export async function pushCloudRoom(params: {
     throw err;
   }
   return data as RoomMeta;
+}
+
+export function leaveCloudRoomPresence(code: string) {
+  const url = `${getCloudApiBase()}/api/rooms/${encodeURIComponent(
+    code.trim().toUpperCase()
+  )}/presence?clientId=${encodeURIComponent(getClientId())}`;
+  try {
+    if (typeof navigator !== 'undefined' && navigator.sendBeacon) {
+      navigator.sendBeacon(url);
+      return;
+    }
+  } catch {
+    // fallback
+  }
+  void fetch(url, { method: 'DELETE', keepalive: true }).catch(() => {});
 }
