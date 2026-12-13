@@ -1,0 +1,24 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "rogue-forge-studio",
+  "main": "worker/index.ts",
+  "compatibility_date": "2026-12-13",
+  "assets": {
+    "directory": "./dist",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application"
+  },
+  "observability": {
+    "enabled": true,
+    "traces": {
+      "enabled": true
+    }
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "rogue-forge-db",
+      "database_id": "4ad9067c-35e1-4a8a-a8b6-f1f88e73496b"
+    }
+  ]
+}

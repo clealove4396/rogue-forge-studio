@@ -209,6 +209,7 @@ interface CardForgeState {
     stageId: string,
     patch: Partial<EventStage>
   ) => void;
+  autoLayoutEventStages: (eventId: string) => void;
   deleteEventStage: (eventId: string, stageId: string) => void;
   addEventChoice: (eventId: string, stageId: string) => void;
   updateEventChoice: (
@@ -1408,6 +1409,66 @@ export const useCardStore = create<CardForgeState>((set, get) => {
         ),
       })),
 
+    autoLayoutEventStages: (eventId) =>
+      mutateProject((p) => ({
+        ...p,
+        events: p.events.map((e) => {
+          if (e.id !== eventId) return e;
+          // BFS topological depth layout from root stages
+          const incoming = new Set<string>();
+          for (const s of e.stages) {
+            for (const c of s.choices) {
+              if (c.nextStageId) incoming.add(c.nextStageId);
+            }
+          }
+          const roots = e.stages.filter((s) => !incoming.has(s.id));
+          const queue: Array<{ id: string; depth: number }> = (
+            roots.length > 0 ? roots : e.stages.slice(0, 1)
+          ).map((r) => ({ id: r.id, depth: 0 }));
+
+          const depthMap = new Map<string, number>();
+          const stageMap = new Map(e.stages.map((s) => [s.id, s]));
+
+          while (queue.length > 0) {
+            const cur = queue.shift()!;
+            if (depthMap.has(cur.id)) continue;
+            depthMap.set(cur.id, cur.depth);
+            const stg = stageMap.get(cur.id);
+            if (stg) {
+              for (const c of stg.choices) {
+                if (c.nextStageId && !depthMap.has(c.nextStageId)) {
+                  queue.push({ id: c.nextStageId, depth: cur.depth + 1 });
+                }
+              }
+            }
+          }
+          // Any disconnected stages go after the last depth
+          let maxDepth = 0;
+          depthMap.forEach((d) => {
+            if (d > maxDepth) maxDepth = d;
+          });
+          for (const s of e.stages) {
+            if (!depthMap.has(s.id)) {
+              depthMap.set(s.id, maxDepth + 1);
+            }
+          }
+
+          // Group by column and stack vertically with generous spacing
+          const colY = new Map<number, number>();
+          return {
+            ...e,
+            stages: e.stages.map((s) => {
+              const col = depthMap.get(s.id) ?? 0;
+              const y = colY.get(col) ?? 64;
+              const estHeight = 140 + Math.max(1, s.choices.length) * 34;
+              colY.set(col, y + estHeight + 48);
+              return { ...s, x: 48 + col * 336, y };
+            }),
+            updatedAt: Date.now(),
+          };
+        }),
+      })),
+
     deleteEventStage: (eventId, stageId) =>
       mutateProject((p) => ({
         ...p,
@@ -1421,7 +1482,14 @@ export const useCardStore = create<CardForgeState>((set, get) => {
                     ...s,
                     choices: s.choices.map((c) =>
                       c.nextStageId === stageId
-                        ? { ...c, nextStageId: undefined }
+                        ? {
+                            ...c,
+                            nextStageId: undefined,
+                            outcomeType:
+                              c.outcomeType === 'next_stage'
+                                ? ('reward' as const)
+                                : c.outcomeType,
+                          }
                         : c
                     ),
                   })),

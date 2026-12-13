@@ -1,12 +1,16 @@
-import React, { useMemo, useRef, useState } from 'react';
-import { LayoutGrid, Plus, Trash2, Unlink } from 'lucide-react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { Crosshair, LayoutGrid, Plus, Trash2, Unlink } from 'lucide-react';
 import { EventOutcomeType, EventStage, GameEvent } from '../types/card';
 import { GlassButton } from './LiquidGlass';
 
 const NODE_W = 258;
 const HEADER_H = 44;
 const DESC_H = 46;
-const CHOICE_H = 34;
+const CHOICE_ROW_H = 30;
+const CHOICE_GAP = 4;
+const CHOICE_STEP = CHOICE_ROW_H + CHOICE_GAP;
+const PORT_SIZE = 14;
+const INPUT_PORT_Y = HEADER_H / 2;
 
 const OUTCOME_COLORS: Record<EventOutcomeType, string> = {
   reward: '#10b981',
@@ -38,33 +42,44 @@ interface EventFlowCanvasProps {
   onAutoLayout: () => void;
 }
 
-function getStagePos(stage: EventStage, idx: number): { x: number; y: number } {
+function getBaseStagePos(stage: EventStage, idx: number): { x: number; y: number } {
   return {
-    x: stage.x ?? 48 + idx * 320,
-    y: stage.y ?? 56 + (idx % 2) * 120,
+    x: stage.x ?? 48 + idx * 336,
+    y: stage.y ?? 64 + (idx % 2) * 220,
   };
 }
 
-function getChoicePortPos(
-  stage: EventStage,
-  stageIdx: number,
-  choiceIdx: number
-): { x: number; y: number } {
-  const pos = getStagePos(stage, stageIdx);
-  return {
-    x: pos.x + NODE_W,
-    y: pos.y + HEADER_H + DESC_H + choiceIdx * CHOICE_H + CHOICE_H / 2,
-  };
-}
-
-function getStageInputPos(stage: EventStage, idx: number): { x: number; y: number } {
-  const pos = getStagePos(stage, idx);
-  return { x: pos.x, y: pos.y + 26 };
+function getStageHeight(stage: EventStage): number {
+  const choicesBlock =
+    stage.choices.length > 0
+      ? stage.choices.length * CHOICE_ROW_H + (stage.choices.length - 1) * CHOICE_GAP
+      : 0;
+  return HEADER_H + DESC_H + choicesBlock + 42;
 }
 
 function makeBezierPath(x1: number, y1: number, x2: number, y2: number): string {
-  const dx = Math.max(60, Math.abs(x2 - x1) * 0.52);
+  const dx = Math.max(64, Math.abs(x2 - x1) * 0.5);
   return `M ${x1} ${y1} C ${x1 + dx} ${y1}, ${x2 - dx} ${y2}, ${x2} ${y2}`;
+}
+
+/** Point on cubic Bezier at parameter t in [0, 1] */
+function evalCubicPoint(
+  x1: number,
+  y1: number,
+  x2: number,
+  y2: number,
+  t: number
+): { x: number; y: number } {
+  const dx = Math.max(64, Math.abs(x2 - x1) * 0.5);
+  const cx1 = x1 + dx;
+  const cy1 = y1;
+  const cx2 = x2 - dx;
+  const cy2 = y2;
+  const u = 1 - t;
+  return {
+    x: u * u * u * x1 + 3 * u * u * t * cx1 + 3 * u * t * t * cx2 + t * t * t * x2,
+    y: u * u * u * y1 + 3 * u * u * t * cy1 + 3 * u * t * t * cy2 + t * t * t * y2,
+  };
 }
 
 export const EventFlowCanvas: React.FC<EventFlowCanvasProps> = ({
@@ -89,12 +104,15 @@ export const EventFlowCanvas: React.FC<EventFlowCanvasProps> = ({
     origPanY: number;
   } | null>(null);
 
+  // Local smooth drag preview so we only commit once to undo history on pointerUp!
   const [draggingNode, setDraggingNode] = useState<{
     stageId: string;
     startClientX: number;
     startClientY: number;
     origX: number;
     origY: number;
+    curX: number;
+    curY: number;
   } | null>(null);
 
   const [connecting, setConnecting] = useState<{
@@ -106,10 +124,40 @@ export const EventFlowCanvas: React.FC<EventFlowCanvasProps> = ({
     curY: number;
   } | null>(null);
 
-  const stageIndexMap = useMemo(
-    () => new Map(event.stages.map((s, i) => [s.id, { stage: s, idx: i }])),
-    [event.stages]
-  );
+  const [hoverTargetStageId, setHoverTargetStageId] = useState<string | null>(null);
+
+  // Reset pan & active interactions whenever switching event
+  useEffect(() => {
+    setPan({ x: 0, y: 0 });
+    setPanning(null);
+    setDraggingNode(null);
+    setConnecting(null);
+    setHoverTargetStageId(null);
+  }, [event.id]);
+
+  const getStagePos = (stage: EventStage, idx: number): { x: number; y: number } => {
+    if (draggingNode && draggingNode.stageId === stage.id) {
+      return { x: draggingNode.curX, y: draggingNode.curY };
+    }
+    return getBaseStagePos(stage, idx);
+  };
+
+  const getChoicePortPos = (
+    stage: EventStage,
+    stageIdx: number,
+    choiceIdx: number
+  ): { x: number; y: number } => {
+    const pos = getStagePos(stage, stageIdx);
+    return {
+      x: pos.x + NODE_W,
+      y: pos.y + HEADER_H + DESC_H + choiceIdx * CHOICE_STEP + CHOICE_ROW_H / 2,
+    };
+  };
+
+  const getStageInputPos = (stage: EventStage, idx: number): { x: number; y: number } => {
+    const pos = getStagePos(stage, idx);
+    return { x: pos.x, y: pos.y + INPUT_PORT_Y };
+  };
 
   const clientToCanvas = (clientX: number, clientY: number) => {
     const rect = containerRef.current?.getBoundingClientRect();
@@ -120,7 +168,60 @@ export const EventFlowCanvas: React.FC<EventFlowCanvasProps> = ({
     };
   };
 
+  /** Hit-test stages in visual z-order (selected stage first, then reverse DOM order) */
+  const hitTestStage = (
+    pt: { x: number; y: number },
+    excludeStageId?: string
+  ): string | null => {
+    const ordered: Array<{ stage: EventStage; idx: number }> = [];
+    const selIdx = event.stages.findIndex((s) => s.id === selectedStageId);
+    if (selIdx >= 0) {
+      ordered.push({ stage: event.stages[selIdx], idx: selIdx });
+    }
+    for (let i = event.stages.length - 1; i >= 0; i--) {
+      if (i === selIdx) continue;
+      ordered.push({ stage: event.stages[i], idx: i });
+    }
+
+    for (const { stage, idx } of ordered) {
+      if (stage.id === excludeStageId) continue;
+      const pos = getStagePos(stage, idx);
+      const h = getStageHeight(stage);
+      if (
+        pt.x >= pos.x - 16 &&
+        pt.x <= pos.x + NODE_W + 16 &&
+        pt.y >= pos.y - 14 &&
+        pt.y <= pos.y + h + 14
+      ) {
+        return stage.id;
+      }
+    }
+    return null;
+  };
+
+  const isInsideStage = (pt: { x: number; y: number }, stageId: string): boolean => {
+    const idx = event.stages.findIndex((s) => s.id === stageId);
+    if (idx < 0) return false;
+    const stage = event.stages[idx];
+    const pos = getStagePos(stage, idx);
+    const h = getStageHeight(stage);
+    return (
+      pt.x >= pos.x - 8 &&
+      pt.x <= pos.x + NODE_W + 8 &&
+      pt.y >= pos.y - 8 &&
+      pt.y <= pos.y + h + 8
+    );
+  };
+
+  const clearInteractions = () => {
+    setPanning(null);
+    setDraggingNode(null);
+    setConnecting(null);
+    setHoverTargetStageId(null);
+  };
+
   const handleCanvasPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.button !== 0 && e.button !== 1) return;
     if (e.target !== e.currentTarget) return;
     e.currentTarget.setPointerCapture(e.pointerId);
     setPanning({
@@ -139,68 +240,78 @@ export const EventFlowCanvas: React.FC<EventFlowCanvasProps> = ({
       });
       return;
     }
+
     if (draggingNode) {
-      const nextX = Math.round((draggingNode.origX + (e.clientX - draggingNode.startClientX)) / 8) * 8;
-      const nextY = Math.round((draggingNode.origY + (e.clientY - draggingNode.startClientY)) / 8) * 8;
-      onMoveStage(draggingNode.stageId, nextX, nextY);
+      const nextX =
+        Math.round((draggingNode.origX + (e.clientX - draggingNode.startClientX)) / 8) *
+        8;
+      const nextY =
+        Math.round((draggingNode.origY + (e.clientY - draggingNode.startClientY)) / 8) *
+        8;
+      if (nextX !== draggingNode.curX || nextY !== draggingNode.curY) {
+        setDraggingNode((prev) =>
+          prev ? { ...prev, curX: nextX, curY: nextY } : null
+        );
+      }
       return;
     }
+
     if (connecting) {
       const pt = clientToCanvas(e.clientX, e.clientY);
       setConnecting((prev) => (prev ? { ...prev, curX: pt.x, curY: pt.y } : null));
+      setHoverTargetStageId(hitTestStage(pt, connecting.fromStageId));
     }
   };
 
   const handlePointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
     if (panning) setPanning(null);
-    if (draggingNode) setDraggingNode(null);
+
+    if (draggingNode) {
+      if (
+        draggingNode.curX !== draggingNode.origX ||
+        draggingNode.curY !== draggingNode.origY
+      ) {
+        onMoveStage(draggingNode.stageId, draggingNode.curX, draggingNode.curY);
+      }
+      setDraggingNode(null);
+    }
 
     if (connecting) {
       const pt = clientToCanvas(e.clientX, e.clientY);
-      // Check if dropped onto any stage node
-      let targetStageId: string | null = null;
-      for (let i = 0; i < event.stages.length; i++) {
-        const s = event.stages[i];
-        if (s.id === connecting.fromStageId) continue;
-        const pos = getStagePos(s, i);
-        const h = HEADER_H + DESC_H + Math.max(1, s.choices.length) * CHOICE_H + 40;
-        if (
-          pt.x >= pos.x - 16 &&
-          pt.x <= pos.x + NODE_W + 16 &&
-          pt.y >= pos.y - 16 &&
-          pt.y <= pos.y + h + 16
-        ) {
-          targetStageId = s.id;
-          break;
-        }
-      }
+      const targetStageId = hitTestStage(pt, connecting.fromStageId);
 
       if (targetStageId) {
         onConnectChoice(connecting.fromStageId, connecting.choiceId, targetStageId);
-      } else {
+      } else if (!isInsideStage(pt, connecting.fromStageId)) {
         const dist = Math.hypot(pt.x - connecting.startX, pt.y - connecting.startY);
         if (dist > 48) {
           onAddLinkedStage(connecting.fromStageId, connecting.choiceId, {
             x: Math.round(pt.x / 8) * 8,
-            y: Math.round((pt.y - 26) / 8) * 8,
+            y: Math.round((pt.y - INPUT_PORT_Y) / 8) * 8,
           });
         }
       }
       setConnecting(null);
+      setHoverTargetStageId(null);
     }
   };
 
-  // Compute all active Bezier edges
+  const stageIndexMap = useMemo(
+    () => new Map(event.stages.map((s, i) => [s.id, { stage: s, idx: i }])),
+    [event.stages]
+  );
+
+  // Compute all active Bezier edges with parallel-edge midpoint offset
   const edges = useMemo(() => {
-    const list: Array<{
+    const raw: Array<{
       key: string;
+      pairKey: string;
       fromStageId: string;
       choiceId: string;
       x1: number;
       y1: number;
       x2: number;
       y2: number;
-      label: string;
     }> = [];
 
     event.stages.forEach((stage, sIdx) => {
@@ -210,20 +321,35 @@ export const EventFlowCanvas: React.FC<EventFlowCanvasProps> = ({
         if (!target) return;
         const p1 = getChoicePortPos(stage, sIdx, cIdx);
         const p2 = getStageInputPos(target.stage, target.idx);
-        list.push({
+        raw.push({
           key: `${stage.id}-${ch.id}-${target.stage.id}`,
+          pairKey: `${stage.id}->${target.stage.id}`,
           fromStageId: stage.id,
           choiceId: ch.id,
           x1: p1.x,
           y1: p1.y,
           x2: p2.x,
           y2: p2.y,
-          label: ch.label,
         });
       });
     });
-    return list;
-  }, [event.stages, stageIndexMap]);
+
+    const pairCounts = new Map<string, number>();
+    for (const e of raw) {
+      pairCounts.set(e.pairKey, (pairCounts.get(e.pairKey) ?? 0) + 1);
+    }
+    const pairSeen = new Map<string, number>();
+
+    return raw.map((e) => {
+      const total = pairCounts.get(e.pairKey) ?? 1;
+      const idx = pairSeen.get(e.pairKey) ?? 0;
+      pairSeen.set(e.pairKey, idx + 1);
+      const t = total === 1 ? 0.5 : 0.36 + (idx / Math.max(1, total - 1)) * 0.28;
+      const mid = evalCubicPoint(e.x1, e.y1, e.x2, e.y2, t);
+      return { ...e, mx: mid.x, my: mid.y };
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [event.stages, stageIndexMap, draggingNode]);
 
   return (
     <div
@@ -231,7 +357,8 @@ export const EventFlowCanvas: React.FC<EventFlowCanvasProps> = ({
       onPointerDown={handleCanvasPointerDown}
       onPointerMove={handlePointerMove}
       onPointerUp={handlePointerUp}
-      className="relative w-full h-full overflow-hidden rounded-[26px] border border-[var(--cf-border)] bg-black/15 select-none cursor-grab active:cursor-grabbing"
+      onPointerCancel={clearInteractions}
+      className="relative w-full h-full overflow-hidden rounded-[26px] border border-[var(--cf-border)] bg-black/15 select-none touch-none cursor-grab active:cursor-grabbing"
       style={{
         backgroundImage:
           'radial-gradient(rgba(var(--cf-accent-rgb), 0.22) 1px, transparent 1px)',
@@ -239,27 +366,44 @@ export const EventFlowCanvas: React.FC<EventFlowCanvasProps> = ({
         backgroundPosition: `${pan.x}px ${pan.y}px`,
       }}
     >
-      {/* Floating Canvas Toolbar */}
-      <div className="absolute top-3 left-3 z-20 flex items-center gap-1.5 flex-wrap pointer-events-auto">
-        <GlassButton
-          size="xs"
-          variant="primary"
-          onClick={() =>
-            onAddStage({
-              x: Math.round((-pan.x + 80 + event.stages.length * 44) / 8) * 8,
-              y: Math.round((-pan.y + 80 + (event.stages.length % 3) * 48) / 8) * 8,
-            })
-          }
-        >
-          <Plus className="w-3.5 h-3.5" />
-          新增节点
-        </GlassButton>
-        <GlassButton size="xs" onClick={onAutoLayout}>
-          <LayoutGrid className="w-3 h-3" />
-          自动排布
-        </GlassButton>
-        <span className="text-[11px] opacity-60 px-2 py-1 rounded-full bg-black/20">
-          从选项右侧圆点拖线：连到节点或拖到空白处新建分支
+      {/* Floating Canvas Toolbar (pointer-events-none wrapper so hint never blocks pan) */}
+      <div className="absolute top-3 left-3 right-3 z-30 flex items-center gap-1.5 flex-wrap pointer-events-none">
+        <div className="pointer-events-auto flex items-center gap-1.5">
+          <GlassButton
+            size="xs"
+            variant="primary"
+            onClick={() => {
+              const slot = event.stages.length % 5;
+              onAddStage({
+                x: Math.round((-pan.x + 64 + slot * 52) / 8) * 8,
+                y: Math.round((-pan.y + 72 + (event.stages.length % 3) * 48) / 8) * 8,
+              });
+            }}
+          >
+            <Plus className="w-3.5 h-3.5" />
+            新增节点
+          </GlassButton>
+          <GlassButton
+            size="xs"
+            onClick={() => {
+              onAutoLayout();
+              setPan({ x: 0, y: 0 });
+            }}
+          >
+            <LayoutGrid className="w-3 h-3" />
+            自动排布
+          </GlassButton>
+          <GlassButton
+            size="xs"
+            onClick={() => setPan({ x: 0, y: 0 })}
+            title="回到画布原点"
+          >
+            <Crosshair className="w-3 h-3" />
+            重置视图
+          </GlassButton>
+        </div>
+        <span className="text-[11px] opacity-60 px-2.5 py-1 rounded-full bg-black/20">
+          按住空白拖动画布 · 从选项右侧圆点拖线连接或新建分支
         </span>
       </div>
 
@@ -268,9 +412,9 @@ export const EventFlowCanvas: React.FC<EventFlowCanvasProps> = ({
         className="absolute inset-0 pointer-events-none"
         style={{ transform: `translate3d(${pan.x}px, ${pan.y}px, 0)` }}
       >
-        {/* SVG Edges Layer */}
+        {/* Bottom SVG Wires Layer */}
         <svg
-          className="overflow-visible absolute top-0 left-0 w-1 h-1"
+          className="overflow-visible absolute top-0 left-0 w-1 h-1 pointer-events-none"
           style={{ zIndex: 5 }}
         >
           <defs>
@@ -287,45 +431,18 @@ export const EventFlowCanvas: React.FC<EventFlowCanvasProps> = ({
             </marker>
           </defs>
 
-          {edges.map((edge) => {
-            const d = makeBezierPath(edge.x1, edge.y1, edge.x2, edge.y2);
-            const mx = (edge.x1 + edge.x2) / 2;
-            const my = (edge.y1 + edge.y2) / 2;
-            return (
-              <g key={edge.key} className="pointer-events-auto group">
-                <path
-                  d={d}
-                  fill="none"
-                  stroke="var(--cf-accent-1)"
-                  strokeWidth="2.4"
-                  strokeOpacity="0.82"
-                  markerEnd="url(#rf-arrow)"
-                />
-                {/* Disconnect button at edge midpoint */}
-                <g
-                  transform={`translate(${mx}, ${my})`}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onDisconnectChoice(edge.fromStageId, edge.choiceId);
-                  }}
-                  className="cursor-pointer opacity-70 hover:opacity-100"
-                >
-                  <circle r="10" fill="#1e1e1e" stroke="var(--cf-accent-1)" strokeWidth="1.5" />
-                  <text
-                    textAnchor="middle"
-                    y="4"
-                    fontSize="11"
-                    fill="#ffffff"
-                    fontWeight="bold"
-                  >
-                    ×
-                  </text>
-                </g>
-              </g>
-            );
-          })}
+          {edges.map((edge) => (
+            <path
+              key={edge.key}
+              d={makeBezierPath(edge.x1, edge.y1, edge.x2, edge.y2)}
+              fill="none"
+              stroke="var(--cf-accent-1)"
+              strokeWidth="2.4"
+              strokeOpacity="0.85"
+              markerEnd="url(#rf-arrow)"
+            />
+          ))}
 
-          {/* Live Elastic Preview Wire while dragging */}
           {connecting && (
             <path
               d={makeBezierPath(
@@ -346,11 +463,15 @@ export const EventFlowCanvas: React.FC<EventFlowCanvasProps> = ({
         {event.stages.map((stage, sIdx) => {
           const pos = getStagePos(stage, sIdx);
           const isSelected = stage.id === selectedStageId;
+          const isDropTarget = stage.id === hoverTargetStageId;
 
           return (
             <div
               key={stage.id}
               style={{
+                position: 'absolute',
+                top: 0,
+                left: 0,
                 width: NODE_W,
                 transform: `translate3d(${pos.x}px, ${pos.y}px, 0)`,
                 zIndex: isSelected ? 15 : 10,
@@ -359,20 +480,36 @@ export const EventFlowCanvas: React.FC<EventFlowCanvasProps> = ({
                 e.stopPropagation();
                 onSelectStage(stage.id);
               }}
-              className={`absolute top-0 left-0 pointer-events-auto liquid-glass rounded-2xl transition-shadow ${
-                isSelected ? 'ring-2 ring-[var(--cf-accent-1)]' : ''
+              className={`pointer-events-auto liquid-glass rounded-2xl transition-shadow ${
+                isDropTarget
+                  ? 'ring-2 ring-emerald-400 shadow-[0_0_24px_rgba(16,185,129,0.45)]'
+                  : isSelected
+                    ? 'ring-2 ring-[var(--cf-accent-1)]'
+                    : ''
               }`}
             >
-              {/* Input Port on left */}
+              {/* Input Port on left edge — centered at (pos.x, pos.y + INPUT_PORT_Y) */}
               <span
-                title="拖线到此节点建立分支连接"
-                className="absolute -left-2.5 top-[20px] w-4 h-4 rounded-full border-2 border-[var(--cf-accent-1)] bg-[#1e1e1e] shadow-sm"
+                title="拖线到此节点建立连接"
+                style={{
+                  position: 'absolute',
+                  left: -PORT_SIZE / 2,
+                  top: INPUT_PORT_Y - PORT_SIZE / 2,
+                  width: PORT_SIZE,
+                  height: PORT_SIZE,
+                  backgroundColor: isDropTarget
+                    ? '#10b981'
+                    : 'var(--cf-input-bg)',
+                }}
+                className="rounded-full border-2 border-[var(--cf-accent-1)] shadow-sm transition-colors"
               />
 
               {/* Draggable Node Header */}
               <div
                 onPointerDown={(e) => {
+                  if (e.button !== 0) return;
                   e.stopPropagation();
+                  containerRef.current?.setPointerCapture(e.pointerId);
                   onSelectStage(stage.id);
                   setDraggingNode({
                     stageId: stage.id,
@@ -380,6 +517,8 @@ export const EventFlowCanvas: React.FC<EventFlowCanvasProps> = ({
                     startClientY: e.clientY,
                     origX: pos.x,
                     origY: pos.y,
+                    curX: pos.x,
+                    curY: pos.y,
                   });
                 }}
                 style={{ height: HEADER_H }}
@@ -390,6 +529,7 @@ export const EventFlowCanvas: React.FC<EventFlowCanvasProps> = ({
                 </span>
                 {event.stages.length > 1 && (
                   <button
+                    onPointerDown={(e) => e.stopPropagation()}
                     onClick={(e) => {
                       e.stopPropagation();
                       onDeleteStage(stage.id);
@@ -410,14 +550,17 @@ export const EventFlowCanvas: React.FC<EventFlowCanvasProps> = ({
                 {stage.description || stage.triggerCondition || '点击在右侧编辑剧情与分支'}
               </div>
 
-              {/* Choice Rows with Right Output Ports */}
-              <div className="px-2 pb-2 space-y-1">
+              {/* Choices List with Exact-Aligned Output Ports */}
+              <div
+                className="px-2 pb-2 flex flex-col"
+                style={{ gap: CHOICE_GAP }}
+              >
                 {stage.choices.map((ch, cIdx) => {
                   const color = OUTCOME_COLORS[ch.outcomeType] ?? '#3794ff';
                   return (
                     <div
                       key={ch.id}
-                      style={{ height: CHOICE_H - 4 }}
+                      style={{ height: CHOICE_ROW_H }}
                       className="relative px-2.5 rounded-xl bg-black/20 border border-[var(--cf-border)] flex items-center justify-between gap-1.5 text-[11px]"
                     >
                       <span
@@ -429,6 +572,7 @@ export const EventFlowCanvas: React.FC<EventFlowCanvasProps> = ({
                       </span>
                       {ch.nextStageId && (
                         <button
+                          onPointerDown={(e) => e.stopPropagation()}
                           onClick={(e) => {
                             e.stopPropagation();
                             onDisconnectChoice(stage.id, ch.id);
@@ -440,10 +584,13 @@ export const EventFlowCanvas: React.FC<EventFlowCanvasProps> = ({
                         </button>
                       )}
 
-                      {/* Output Drag Port */}
+                      {/* Output Drag Port — centered exactly at (pos.x + NODE_W, rowCenterY) */}
                       <span
                         onPointerDown={(e) => {
+                          if (e.button !== 0) return;
+                          e.preventDefault();
                           e.stopPropagation();
+                          containerRef.current?.setPointerCapture(e.pointerId);
                           const p = getChoicePortPos(stage, sIdx, cIdx);
                           setConnecting({
                             fromStageId: stage.id,
@@ -454,15 +601,24 @@ export const EventFlowCanvas: React.FC<EventFlowCanvasProps> = ({
                             curY: p.y,
                           });
                         }}
+                        onClick={(e) => e.stopPropagation()}
                         title="按住拖出连线到目标节点（拖到空白处自动新建节点）"
-                        className="absolute -right-3 top-1/2 -translate-y-1/2 w-4 h-4 rounded-full cursor-crosshair border-2 border-white shadow-md hover:scale-125 transition-transform"
-                        style={{ backgroundColor: color }}
+                        style={{
+                          position: 'absolute',
+                          right: -(8 + PORT_SIZE / 2),
+                          top: (CHOICE_ROW_H - PORT_SIZE) / 2,
+                          width: PORT_SIZE,
+                          height: PORT_SIZE,
+                          backgroundColor: color,
+                        }}
+                        className="rounded-full cursor-crosshair border-2 border-white shadow-md hover:scale-125 transition-transform"
                       />
                     </div>
                   );
                 })}
 
                 <button
+                  onPointerDown={(e) => e.stopPropagation()}
                   onClick={(e) => {
                     e.stopPropagation();
                     onAddChoice(stage.id);
@@ -475,6 +631,42 @@ export const EventFlowCanvas: React.FC<EventFlowCanvasProps> = ({
             </div>
           );
         })}
+
+        {/* Top SVG Layer for Edge Disconnect Buttons (never hidden behind nodes) */}
+        <svg
+          className="overflow-visible absolute top-0 left-0 w-1 h-1 pointer-events-none"
+          style={{ zIndex: 18 }}
+        >
+          {edges.map((edge) => (
+            <g
+              key={`btn-${edge.key}`}
+              transform={`translate(${edge.mx}, ${edge.my})`}
+              onPointerDown={(e) => e.stopPropagation()}
+              onClick={(e) => {
+                e.stopPropagation();
+                onDisconnectChoice(edge.fromStageId, edge.choiceId);
+              }}
+              className="pointer-events-auto cursor-pointer opacity-75 hover:opacity-100"
+            >
+              <circle
+                r="9"
+                fill="var(--cf-input-bg)"
+                stroke="var(--cf-accent-1)"
+                strokeWidth="1.5"
+              />
+              <text
+                textAnchor="middle"
+                y="3.5"
+                fontSize="11"
+                fill="var(--cf-text)"
+                fontWeight="bold"
+                className="pointer-events-none"
+              >
+                ×
+              </text>
+            </g>
+          ))}
+        </svg>
       </div>
     </div>
   );

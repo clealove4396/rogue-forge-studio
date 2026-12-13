@@ -1,10 +1,12 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import {
   Backpack,
+  Cloud,
   Compass,
   Download,
   Gem,
+  HelpCircle,
   Layers,
   LayoutGrid,
   List,
@@ -38,6 +40,40 @@ import { EnemiesWorkspace } from './components/EnemiesWorkspace';
 import { RelicsWorkspace } from './components/RelicsWorkspace';
 import { ConfigModal, type ConfigTab } from './components/ConfigModal';
 import { ExportModal } from './components/ExportModal';
+import {
+  type ActiveRoomSession,
+  CloudRoomModal,
+} from './components/CloudRoomModal';
+import { WelcomeGuideModal } from './components/WelcomeGuideModal';
+import {
+  createCloudRoom,
+  fetchCloudRoom,
+  fetchCloudRoomMeta,
+  pushCloudRoom,
+} from './utils/cloudSync';
+
+const GUIDE_SEEN_KEY = 'rogueforge_guide_seen_v1';
+const ROOM_SESSION_KEY = 'rogueforge_room_session_v1';
+
+function readStoredSession(): ActiveRoomSession | null {
+  try {
+    const raw = localStorage.getItem(ROOM_SESSION_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (parsed && typeof parsed.code === 'string') return parsed;
+  } catch {
+    // ignore
+  }
+  return null;
+}
+
+function readGuideSeen(): boolean {
+  try {
+    return localStorage.getItem(GUIDE_SEEN_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
 
 const THEMES: Array<{ id: ThemeId; name: string; swatch: string }> = [
   { id: 'vscode', name: 'VS Code 深色', swatch: '#007acc' },
@@ -109,15 +145,227 @@ export default function App() {
   const [configOpen, setConfigOpen] = useState(false);
   const [configTab, setConfigTab] = useState<ConfigTab>('rarities');
   const [exportOpen, setExportOpen] = useState(false);
+  const [cloudOpen, setCloudOpen] = useState(false);
+  const [guideOpen, setGuideOpen] = useState<boolean>(() => !readGuideSeen());
+  const [roomSession, setRoomSession] = useState<ActiveRoomSession | null>(() =>
+    readStoredSession()
+  );
+  const [cloudSyncing, setCloudSyncing] = useState(false);
+  const [cloudError, setCloudError] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const importInputRef = useRef<HTMLInputElement | null>(null);
+  const skipNextPushRef = useRef(false);
+  const lastSyncedUpdatedAtRef = useRef<number>(0);
+  const urlRoomCheckedRef = useRef(false);
 
-  const showToast = (msg: string) => {
+  const showToast = useCallback((msg: string) => {
     setToast(msg);
     setTimeout(() => {
       setToast((cur) => (cur === msg ? null : cur));
     }, 3000);
-  };
+  }, []);
+
+  const persistSession = useCallback((next: ActiveRoomSession | null) => {
+    setRoomSession(next);
+    try {
+      if (next) localStorage.setItem(ROOM_SESSION_KEY, JSON.stringify(next));
+      else localStorage.removeItem(ROOM_SESSION_KEY);
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  const handleCreateRoom = useCallback(
+    async (customCode: string, passcode: string) => {
+      setCloudSyncing(true);
+      setCloudError(null);
+      try {
+        const meta = await createCloudRoom({
+          project: useCardStore.getState().project,
+          code: customCode || undefined,
+          passcode: passcode || undefined,
+        });
+        lastSyncedUpdatedAtRef.current = useCardStore.getState().project.updatedAt;
+        persistSession({
+          code: meta.code,
+          passcode,
+          version: meta.version,
+          updatedAt: meta.updatedAt,
+          autoSync: true,
+        });
+        showToast(`云端房间 ${meta.code} 已创建`);
+      } catch (err) {
+        setCloudError(err instanceof Error ? err.message : '创建房间失败');
+      } finally {
+        setCloudSyncing(false);
+      }
+    },
+    [persistSession, showToast]
+  );
+
+  const handleJoinRoom = useCallback(
+    async (code: string, passcode: string) => {
+      const normalized = code.trim().toUpperCase();
+      if (!normalized) return;
+      setCloudSyncing(true);
+      setCloudError(null);
+      try {
+        const full = await fetchCloudRoom(normalized, passcode || undefined);
+        skipNextPushRef.current = true;
+        importProjectJson(full.project);
+        lastSyncedUpdatedAtRef.current = useCardStore.getState().project.updatedAt;
+        persistSession({
+          code: full.code,
+          passcode,
+          version: full.version,
+          updatedAt: full.updatedAt,
+          autoSync: true,
+        });
+        setGuideOpen(false);
+        showToast(`已加入房间 ${full.code}（v${full.version}）`);
+      } catch (err) {
+        setCloudError(err instanceof Error ? err.message : '加入房间失败');
+      } finally {
+        setCloudSyncing(false);
+      }
+    },
+    [importProjectJson, persistSession, showToast]
+  );
+
+  const handlePullNow = useCallback(async () => {
+    if (!roomSession) return;
+    setCloudSyncing(true);
+    setCloudError(null);
+    try {
+      const full = await fetchCloudRoom(
+        roomSession.code,
+        roomSession.passcode || undefined
+      );
+      skipNextPushRef.current = true;
+      importProjectJson(full.project);
+      lastSyncedUpdatedAtRef.current = useCardStore.getState().project.updatedAt;
+      persistSession({
+        ...roomSession,
+        version: full.version,
+        updatedAt: full.updatedAt,
+      });
+      showToast(`已拉取云端最新版本 (v${full.version})`);
+    } catch (err) {
+      setCloudError(err instanceof Error ? err.message : '拉取失败');
+    } finally {
+      setCloudSyncing(false);
+    }
+  }, [importProjectJson, persistSession, roomSession, showToast]);
+
+  const handlePushNow = useCallback(
+    async (force = false) => {
+      if (!roomSession) return;
+      setCloudSyncing(true);
+      setCloudError(null);
+      try {
+        const currentProject = useCardStore.getState().project;
+        const meta = await pushCloudRoom({
+          code: roomSession.code,
+          passcode: roomSession.passcode || undefined,
+          project: currentProject,
+          baseVersion: roomSession.version,
+          force,
+        });
+        lastSyncedUpdatedAtRef.current = currentProject.updatedAt;
+        persistSession({
+          ...roomSession,
+          version: meta.version,
+          updatedAt: meta.updatedAt,
+        });
+        showToast(`已推送到云端 (v${meta.version})`);
+      } catch (err) {
+        setCloudError(err instanceof Error ? err.message : '推送失败');
+      } finally {
+        setCloudSyncing(false);
+      }
+    },
+    [persistSession, roomSession, showToast]
+  );
+
+  // Auto-join ?room=CODE when opened via invite link
+  useEffect(() => {
+    if (!hydrated || urlRoomCheckedRef.current) return;
+    urlRoomCheckedRef.current = true;
+    const params = new URLSearchParams(window.location.search);
+    const roomParam = params.get('room');
+    if (roomParam && roomParam.trim()) {
+      void handleJoinRoom(roomParam.trim(), '');
+    }
+  }, [hydrated, handleJoinRoom]);
+
+  // Debounced auto-push when local project changes
+  useEffect(() => {
+    if (!hydrated || !roomSession || !roomSession.autoSync) return;
+    if (project.updatedAt === lastSyncedUpdatedAtRef.current) return;
+    if (skipNextPushRef.current) {
+      skipNextPushRef.current = false;
+      lastSyncedUpdatedAtRef.current = project.updatedAt;
+      return;
+    }
+
+    const timer = setTimeout(async () => {
+      try {
+        setCloudSyncing(true);
+        const latestProject = useCardStore.getState().project;
+        const meta = await pushCloudRoom({
+          code: roomSession.code,
+          passcode: roomSession.passcode || undefined,
+          project: latestProject,
+          baseVersion: roomSession.version,
+        });
+        lastSyncedUpdatedAtRef.current = latestProject.updatedAt;
+        setCloudError(null);
+        persistSession({
+          ...roomSession,
+          version: meta.version,
+          updatedAt: meta.updatedAt,
+        });
+      } catch (err) {
+        setCloudError(err instanceof Error ? err.message : '自动同步冲突');
+      } finally {
+        setCloudSyncing(false);
+      }
+    }, 1500);
+
+    return () => clearTimeout(timer);
+  }, [hydrated, project.updatedAt, roomSession, persistSession]);
+
+  // Background poll for remote updates every 6 seconds
+  useEffect(() => {
+    if (!hydrated || !roomSession || !roomSession.autoSync) return;
+    const interval = setInterval(async () => {
+      try {
+        const meta = await fetchCloudRoomMeta(
+          roomSession.code,
+          roomSession.passcode || undefined
+        );
+        if (meta.version > roomSession.version) {
+          const full = await fetchCloudRoom(
+            roomSession.code,
+            roomSession.passcode || undefined
+          );
+          skipNextPushRef.current = true;
+          importProjectJson(full.project);
+          lastSyncedUpdatedAtRef.current = useCardStore.getState().project.updatedAt;
+          persistSession({
+            ...roomSession,
+            version: full.version,
+            updatedAt: full.updatedAt,
+          });
+          setCloudError(null);
+          showToast(`已同步协作者更新 (v${full.version})`);
+        }
+      } catch {
+        // silent background poll retry
+      }
+    }, 6000);
+    return () => clearInterval(interval);
+  }, [hydrated, roomSession, importProjectJson, persistSession, showToast]);
 
   useEffect(() => {
     hydrate();
@@ -394,6 +642,16 @@ export default function App() {
 
             <GlassButton
               size="xs"
+              variant={roomSession ? 'primary' : 'default'}
+              onClick={() => setCloudOpen(true)}
+              title="云端协作房间（通过房间码共享与同步）"
+            >
+              <Cloud className="w-3.5 h-3.5" />
+              {roomSession ? `房间 ${roomSession.code}` : '云端房间'}
+            </GlassButton>
+
+            <GlassButton
+              size="xs"
               onClick={() => {
                 setConfigTab('rarities');
                 setConfigOpen(true);
@@ -411,6 +669,14 @@ export default function App() {
               <Download className="w-3.5 h-3.5" />
               导出
             </GlassButton>
+
+            <button
+              onClick={() => setGuideOpen(true)}
+              title="查看新手引导"
+              className="p-1.5 rounded-full opacity-65 hover:opacity-100 hover:bg-white/10 transition-colors cursor-pointer"
+            >
+              <HelpCircle className="w-4 h-4" />
+            </button>
 
             {/* Top-right Project Brand Name */}
             <span
@@ -631,6 +897,47 @@ export default function App() {
         open={exportOpen}
         filteredCards={filteredCards}
         onClose={() => setExportOpen(false)}
+      />
+      <CloudRoomModal
+        open={cloudOpen}
+        session={roomSession}
+        syncing={cloudSyncing}
+        syncError={cloudError}
+        onClose={() => setCloudOpen(false)}
+        onCreateRoom={handleCreateRoom}
+        onJoinRoom={handleJoinRoom}
+        onPullNow={handlePullNow}
+        onPushNow={handlePushNow}
+        onToggleAutoSync={() => {
+          if (!roomSession) return;
+          persistSession({ ...roomSession, autoSync: !roomSession.autoSync });
+        }}
+        onLeaveRoom={() => {
+          persistSession(null);
+          setCloudError(null);
+          showToast('已断开云端房间连接');
+        }}
+      />
+      <WelcomeGuideModal
+        open={guideOpen}
+        onEnterWorkspace={(dontShowAgain) => {
+          if (dontShowAgain) {
+            try {
+              localStorage.setItem(GUIDE_SEEN_KEY, '1');
+            } catch {
+              // ignore
+            }
+          }
+          setGuideOpen(false);
+        }}
+        onOpenImport={() => {
+          setGuideOpen(false);
+          importInputRef.current?.click();
+        }}
+        onOpenCloudRoom={() => {
+          setGuideOpen(false);
+          setCloudOpen(true);
+        }}
       />
 
       <AnimatePresence>

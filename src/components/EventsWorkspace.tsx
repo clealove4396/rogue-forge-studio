@@ -52,6 +52,7 @@ export const EventsWorkspace: React.FC = () => {
     addLinkedEventStage,
     updateEventStage,
     deleteEventStage,
+    autoLayoutEventStages,
     addEventChoice,
     updateEventChoice,
     deleteEventChoice,
@@ -106,14 +107,7 @@ export const EventsWorkspace: React.FC = () => {
 
   const handleAutoLayout = () => {
     if (!selected) return;
-    selected.stages.forEach((stg, idx) => {
-      const col = idx;
-      const row = idx % 2;
-      updateEventStage(selected.id, stg.id, {
-        x: 48 + col * 320,
-        y: 64 + row * 120,
-      });
-    });
+    autoLayoutEventStages(selected.id);
   };
 
   /* ================= Mode B: Full Visual Node-Graph Editor ================= */
@@ -193,6 +187,7 @@ export const EventsWorkspace: React.FC = () => {
         <div className="flex-1 min-h-0 flex gap-3 overflow-hidden">
           <div className="flex-1 min-w-0 h-full">
             <EventFlowCanvas
+              key={selected.id}
               event={selected}
               selectedStageId={activeStage?.id ?? null}
               onSelectStage={setSelectedStageId}
@@ -218,11 +213,16 @@ export const EventsWorkspace: React.FC = () => {
                   nextStageId: targetStageId,
                 })
               }
-              onDisconnectChoice={(fromStageId, choiceId) =>
+              onDisconnectChoice={(fromStageId, choiceId) => {
+                const stg = selected.stages.find((s) => s.id === fromStageId);
+                const ch = stg?.choices.find((c) => c.id === choiceId);
                 updateEventChoice(selected.id, fromStageId, choiceId, {
                   nextStageId: undefined,
-                })
-              }
+                  ...(ch?.outcomeType === 'next_stage'
+                    ? { outcomeType: 'reward' }
+                    : {}),
+                });
+              }}
               onAddChoice={(stageId) => {
                 addEventChoice(selected.id, stageId);
                 setSelectedStageId(stageId);
@@ -372,17 +372,21 @@ export const EventsWorkspace: React.FC = () => {
                             />
                             <select
                               value={ch.outcomeType}
-                              onChange={(e) =>
+                              onChange={(e) => {
+                                const nextType = e.target
+                                  .value as EventOutcomeType;
                                 updateEventChoice(
                                   selected.id,
                                   activeStage.id,
                                   ch.id,
                                   {
-                                    outcomeType: e.target
-                                      .value as EventOutcomeType,
+                                    outcomeType: nextType,
+                                    ...(nextType !== 'next_stage'
+                                      ? { nextStageId: undefined }
+                                      : {}),
                                   }
-                                )
-                              }
+                                );
+                              }}
                               className="liquid-input px-2 py-1 text-[11px] rounded-lg cursor-pointer"
                             >
                               {(
@@ -475,19 +479,22 @@ export const EventsWorkspace: React.FC = () => {
                             ) : (
                               <select
                                 value={ch.nextStageId ?? ''}
-                                onChange={(e) =>
+                                onChange={(e) => {
+                                  const targetId = e.target.value || undefined;
                                   updateEventChoice(
                                     selected.id,
                                     activeStage.id,
                                     ch.id,
                                     {
-                                      nextStageId: e.target.value || undefined,
-                                      outcomeType: e.target.value
+                                      nextStageId: targetId,
+                                      outcomeType: targetId
                                         ? 'next_stage'
-                                        : ch.outcomeType,
+                                        : ch.outcomeType === 'next_stage'
+                                          ? 'reward'
+                                          : ch.outcomeType,
                                     }
-                                  )
-                                }
+                                  );
+                                }}
                                 className="liquid-input px-2 py-1 text-[11px] rounded-lg cursor-pointer"
                               >
                                 <option value="">连向节点（或画布拖线）</option>
