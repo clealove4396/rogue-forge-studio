@@ -7,11 +7,12 @@ import {
   Compass,
   Gem,
   Layers,
+  ShieldCheck,
   Skull,
   Sparkles,
   Upload,
 } from 'lucide-react';
-import { GlassButton, GlassPanel, IOS_SHEET } from './LiquidGlass';
+import { GlassButton, IOS_SHEET } from './LiquidGlass';
 
 interface WelcomeGuideModalProps {
   open: boolean;
@@ -21,11 +22,11 @@ interface WelcomeGuideModalProps {
 }
 
 const FEATURES = [
-  { icon: Layers, title: '卡牌工坊', desc: '全屏卡墙、词段与 IF 拼接、手绘板与 SVG 拖拽排版' },
-  { icon: Compass, title: '事件节点流', desc: '可视化节点拖拽连线，一键生成多阶段奇遇分支' },
-  { icon: Backpack, title: '网格背包', desc: '5×5 自定义占格形状绘制与旋转，配置道具效果' },
-  { icon: Skull, title: '敌人图鉴', desc: '血量区间、被动机制与意图行动序列配置' },
-  { icon: Gem, title: '遗物图鉴', desc: '自定义 RGB 光晕、触发时机与效果文案' },
+  { icon: Layers, title: '卡牌工坊', desc: '全屏卡墙 · 词段与 IF 拼接 · 手绘板' },
+  { icon: Compass, title: '事件节点流', desc: '可视化节点拖拽连线 · 缩放画布' },
+  { icon: Backpack, title: '网格背包', desc: '5×5 自定义占格形状绘制与旋转' },
+  { icon: Skull, title: '敌人图鉴', desc: '血量区间 · 被动机制 · 意图序列' },
+  { icon: Gem, title: '遗物图鉴', desc: 'RGB 光晕 · 触发时机 · 效果文案' },
 ];
 
 interface MatrixNode {
@@ -37,6 +38,8 @@ interface MatrixNode {
   vy: number;
   col: number;
   row: number;
+  phase: number;
+  hueShift: number;
 }
 
 interface RippleWave {
@@ -48,13 +51,13 @@ interface RippleWave {
 }
 
 /**
- * Interactive 60fps Canvas Matrix Field:
- * - Elastic magnetic grid warp following the mouse
- * - Dynamic luminous matrix connections + crosshair accents near cursor
- * - Ambient diagonal scan pulse + click-to-emit energy shockwave
- * - Automatically inherits the active theme's --cf-accent-rgb color
+ * Full-screen Antigravity-inspired Interactive Matrix & Fluid Dash Field:
+ * - Clean dot-matrix grid with magnetic spring warp following the mouse
+ * - Multi-hue micro-dashes oriented along the mouse vector field (signature fluid feel)
+ * - Luminous grid links near cursor + ambient diagonal radar sweep + click shockwave
+ * - Automatically adapts to dark and light themes
  */
-const InteractiveMatrixCanvas: React.FC = () => {
+const AntigravityMatrixCanvas: React.FC = () => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
   useEffect(() => {
@@ -63,9 +66,9 @@ const InteractiveMatrixCanvas: React.FC = () => {
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
-    const SPACING = 38;
-    const RADIUS = 215;
-    const SPRING = 0.085;
+    const SPACING = 40;
+    const RADIUS = 240;
+    const SPRING = 0.08;
     const DAMP = 0.78;
 
     let width = 0;
@@ -83,9 +86,10 @@ const InteractiveMatrixCanvas: React.FC = () => {
       active: false,
     };
 
-    const readAccentRgb = (): [number, number, number] => {
-      const themed =
-        canvas.closest('[data-theme]') ?? document.documentElement;
+    const readThemePalette = () => {
+      const themed = canvas.closest('[data-theme]') ?? document.documentElement;
+      const themeName = themed.getAttribute('data-theme') ?? 'vscode';
+      const isLight = themeName === 'purewhite' || themeName === 'frost';
       const raw = getComputedStyle(themed)
         .getPropertyValue('--cf-accent-rgb')
         .trim();
@@ -93,11 +97,20 @@ const InteractiveMatrixCanvas: React.FC = () => {
         .split(',')
         .map((n) => Number.parseInt(n.trim(), 10))
         .filter((n) => !Number.isNaN(n));
-      if (parts.length === 3) return [parts[0], parts[1], parts[2]];
-      return [56, 189, 248];
+      const accent: [number, number, number] =
+        parts.length === 3 ? [parts[0], parts[1], parts[2]] : [56, 189, 248];
+      return { accent, isLight };
     };
 
-    let accentRgb = readAccentRgb();
+    let { accent: accentRgb, isLight } = readThemePalette();
+
+    // Subtle secondary Antigravity-inspired spectrum accents
+    const SPECTRUM: Array<[number, number, number]> = [
+      [66, 133, 244],  // Blue
+      [139, 92, 246],  // Indigo/Violet
+      [236, 72, 153],  // Rose
+      [20, 184, 166],  // Teal
+    ];
 
     const buildGrid = () => {
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
@@ -109,18 +122,32 @@ const InteractiveMatrixCanvas: React.FC = () => {
       canvas.style.height = `${height}px`;
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-      accentRgb = readAccentRgb();
+      const pal = readThemePalette();
+      accentRgb = pal.accent;
+      isLight = pal.isLight;
+
       cols = Math.ceil(width / SPACING) + 2;
       rows = Math.ceil(height / SPACING) + 2;
-      const offsetX = ((width - (cols - 1) * SPACING) / 2);
-      const offsetY = ((height - (rows - 1) * SPACING) / 2);
+      const offsetX = (width - (cols - 1) * SPACING) / 2;
+      const offsetY = (height - (rows - 1) * SPACING) / 2;
 
       nodes = [];
       for (let r = 0; r < rows; r++) {
         for (let c = 0; c < cols; c++) {
           const bx = offsetX + c * SPACING;
           const by = offsetY + r * SPACING;
-          nodes.push({ bx, by, x: bx, y: by, vx: 0, vy: 0, col: c, row: r });
+          nodes.push({
+            bx,
+            by,
+            x: bx,
+            y: by,
+            vx: 0,
+            vy: 0,
+            col: c,
+            row: r,
+            phase: (c * 0.35 + r * 0.27) % (Math.PI * 2),
+            hueShift: (c + r) % SPECTRUM.length,
+          });
         }
       }
     };
@@ -147,9 +174,9 @@ const InteractiveMatrixCanvas: React.FC = () => {
       ripples.push({
         x: e.clientX,
         y: e.clientY,
-        r: 12,
-        maxR: Math.max(width, height) * 0.45,
-        alpha: 0.9,
+        r: 14,
+        maxR: Math.max(width, height) * 0.55,
+        alpha: 0.95,
       });
     };
 
@@ -165,10 +192,9 @@ const InteractiveMatrixCanvas: React.FC = () => {
       const t = (now - startTime) * 0.001;
       ctx.clearRect(0, 0, width, height);
 
-      // Smooth pointer tracking
       if (pointer.active) {
-        pointer.x += (pointer.tx - pointer.x) * 0.22;
-        pointer.y += (pointer.ty - pointer.y) * 0.22;
+        pointer.x += (pointer.tx - pointer.x) * 0.18;
+        pointer.y += (pointer.ty - pointer.y) * 0.18;
       } else {
         pointer.x = -9999;
         pointer.y = -9999;
@@ -176,7 +202,7 @@ const InteractiveMatrixCanvas: React.FC = () => {
 
       const [ar, ag, ab] = accentRgb;
 
-      // Ambient cursor radial energy halo
+      // Soft radial aura tracking mouse
       if (pointer.active) {
         const halo = ctx.createRadialGradient(
           pointer.x,
@@ -184,72 +210,72 @@ const InteractiveMatrixCanvas: React.FC = () => {
           0,
           pointer.x,
           pointer.y,
-          RADIUS * 1.15
+          RADIUS * 1.3
         );
-        halo.addColorStop(0, `rgba(${ar}, ${ag}, ${ab}, 0.20)`);
-        halo.addColorStop(0.45, `rgba(${ar}, ${ag}, ${ab}, 0.07)`);
+        halo.addColorStop(0, `rgba(${ar}, ${ag}, ${ab}, ${isLight ? 0.14 : 0.18})`);
+        halo.addColorStop(0.5, `rgba(${ar}, ${ag}, ${ab}, ${isLight ? 0.04 : 0.06})`);
         halo.addColorStop(1, `rgba(${ar}, ${ag}, ${ab}, 0)`);
         ctx.fillStyle = halo;
         ctx.fillRect(0, 0, width, height);
       }
 
-      // Advance click shockwave ripples
+      // Advance ripples
       for (let i = ripples.length - 1; i >= 0; i--) {
         const rp = ripples[i];
-        rp.r += 9.5;
-        rp.alpha *= 0.95;
-        if (rp.r > rp.maxR || rp.alpha < 0.02) {
-          ripples.splice(i, 1);
-        }
+        rp.r += 10.5;
+        rp.alpha *= 0.952;
+        if (rp.r > rp.maxR || rp.alpha < 0.02) ripples.splice(i, 1);
       }
 
-      // Compute node physics & energy
       const energies = new Float32Array(nodes.length);
+      const angles = new Float32Array(nodes.length);
       const diagLen = width + height;
-      const scanPos = ((t * 210) % (diagLen + 360)) - 180;
+      const scanPos = ((t * 220) % (diagLen + 420)) - 210;
 
       for (let i = 0; i < nodes.length; i++) {
         const n = nodes[i];
-        let fx = 0;
-        let fy = 0;
+        let fx = Math.cos(t * 0.8 + n.phase) * 2.2;
+        let fy = Math.sin(t * 0.8 + n.phase) * 2.2;
         let energy = 0;
+        let angle = Math.atan2(fy, fx);
 
-        // Ambient diagonal matrix scan wave
+        // Ambient diagonal scan pulse
         const diagDist = Math.abs(n.bx + n.by - scanPos);
-        if (diagDist < 120) {
-          energy = Math.max(energy, (1 - diagDist / 120) * 0.28);
+        if (diagDist < 130) {
+          energy = Math.max(energy, (1 - diagDist / 130) * 0.3);
         }
 
-        // Magnetic cursor warp field
+        // Magnetic mouse vector field
         if (pointer.active) {
           const dx = n.bx - pointer.x;
           const dy = n.by - pointer.y;
           const dist = Math.hypot(dx, dy);
           if (dist < RADIUS && dist > 0.001) {
             const norm = 1 - dist / RADIUS;
-            const force = norm * norm * 22;
+            const force = norm * norm * 28;
             fx += (dx / dist) * force;
             fy += (dy / dist) * force;
+            angle = Math.atan2(dy, dx);
             energy = Math.max(energy, norm);
           }
         }
 
-        // Click shockwave ripples
+        // Click shockwaves
         for (let k = 0; k < ripples.length; k++) {
           const rp = ripples[k];
           const dx = n.bx - rp.x;
           const dy = n.by - rp.y;
           const dist = Math.hypot(dx, dy);
           const ringDist = Math.abs(dist - rp.r);
-          if (ringDist < 55 && dist > 0.001) {
-            const wave = (1 - ringDist / 55) * rp.alpha;
-            fx += (dx / dist) * wave * 18;
-            fy += (dy / dist) * wave * 18;
-            energy = Math.max(energy, wave * 0.9);
+          if (ringDist < 60 && dist > 0.001) {
+            const wave = (1 - ringDist / 60) * rp.alpha;
+            fx += (dx / dist) * wave * 20;
+            fy += (dy / dist) * wave * 20;
+            angle = Math.atan2(dy, dx);
+            energy = Math.max(energy, wave * 0.92);
           }
         }
 
-        // Spring back to anchor + target displacement
         const targetX = n.bx + fx;
         const targetY = n.by + fy;
         n.vx = (n.vx + (targetX - n.x) * SPRING) * DAMP;
@@ -258,67 +284,69 @@ const InteractiveMatrixCanvas: React.FC = () => {
         n.y += n.vy;
 
         energies[i] = energy;
+        angles[i] = angle;
       }
 
-      // Draw luminous matrix grid lines (right & bottom neighbors)
+      // 1. Subtle luminous matrix mesh lines (only brighten near cursor / wave)
       ctx.lineWidth = 1;
+      const baseLineAlpha = isLight ? 0.045 : 0.04;
       for (let r = 0; r < rows; r++) {
         for (let c = 0; c < cols; c++) {
           const idx = r * cols + c;
           const n = nodes[idx];
           const e1 = energies[idx];
 
-          // Horizontal link
           if (c + 1 < cols) {
             const right = nodes[idx + 1];
             const e = Math.max(e1, energies[idx + 1]);
-            const alpha = 0.055 + e * 0.42;
-            ctx.strokeStyle = `rgba(${ar}, ${ag}, ${ab}, ${alpha.toFixed(3)})`;
-            ctx.beginPath();
-            ctx.moveTo(n.x, n.y);
-            ctx.lineTo(right.x, right.y);
-            ctx.stroke();
+            if (e > 0.06 || baseLineAlpha > 0) {
+              ctx.strokeStyle = `rgba(${ar}, ${ag}, ${ab}, ${(baseLineAlpha + e * 0.34).toFixed(3)})`;
+              ctx.beginPath();
+              ctx.moveTo(n.x, n.y);
+              ctx.lineTo(right.x, right.y);
+              ctx.stroke();
+            }
           }
-
-          // Vertical link
           if (r + 1 < rows) {
             const down = nodes[idx + cols];
             const e = Math.max(e1, energies[idx + cols]);
-            const alpha = 0.055 + e * 0.42;
-            ctx.strokeStyle = `rgba(${ar}, ${ag}, ${ab}, ${alpha.toFixed(3)})`;
-            ctx.beginPath();
-            ctx.moveTo(n.x, n.y);
-            ctx.lineTo(down.x, down.y);
-            ctx.stroke();
+            if (e > 0.06 || baseLineAlpha > 0) {
+              ctx.strokeStyle = `rgba(${ar}, ${ag}, ${ab}, ${(baseLineAlpha + e * 0.34).toFixed(3)})`;
+              ctx.beginPath();
+              ctx.moveTo(n.x, n.y);
+              ctx.lineTo(down.x, down.y);
+              ctx.stroke();
+            }
           }
         }
       }
 
-      // Draw matrix nodes + high-energy crosshair ticks
+      // 2. Signature Antigravity-style directional micro-dashes & glowing nodes
+      ctx.lineCap = 'round';
       for (let i = 0; i < nodes.length; i++) {
         const n = nodes[i];
         const e = energies[i];
-        const dotR = 1.15 + e * 2.35;
-        const alpha = 0.16 + e * 0.78;
+        const [sr, sg, sb] = e > 0.25 ? SPECTRUM[n.hueShift] : accentRgb;
 
-        ctx.fillStyle =
-          e > 0.55
-            ? `rgba(255, 255, 255, ${(0.55 + e * 0.45).toFixed(3)})`
-            : `rgba(${ar}, ${ag}, ${ab}, ${alpha.toFixed(3)})`;
-        ctx.beginPath();
-        ctx.arc(n.x, n.y, dotR, 0, Math.PI * 2);
-        ctx.fill();
-
-        if (e > 0.48) {
-          const arm = 4 + e * 4;
-          ctx.strokeStyle = `rgba(${ar}, ${ag}, ${ab}, ${(e * 0.65).toFixed(3)})`;
-          ctx.lineWidth = 1;
+        if (e > 0.18) {
+          // Oriented fluid dash pointing away from cursor
+          const len = 3.5 + e * 9;
+          const ang = angles[i];
+          const cos = Math.cos(ang);
+          const sin = Math.sin(ang);
+          ctx.lineWidth = 1.4 + e * 1.4;
+          ctx.strokeStyle = `rgba(${sr}, ${sg}, ${sb}, ${(0.28 + e * 0.68).toFixed(3)})`;
           ctx.beginPath();
-          ctx.moveTo(n.x - arm, n.y);
-          ctx.lineTo(n.x + arm, n.y);
-          ctx.moveTo(n.x, n.y - arm);
-          ctx.lineTo(n.x, n.y + arm);
+          ctx.moveTo(n.x - cos * len * 0.5, n.y - sin * len * 0.5);
+          ctx.lineTo(n.x + cos * len * 0.5, n.y + sin * len * 0.5);
           ctx.stroke();
+        } else {
+          // Crisp minimalist matrix dot
+          const alpha = isLight ? 0.16 + e * 0.45 : 0.18 + e * 0.5;
+          ctx.fillStyle = `rgba(${ar}, ${ag}, ${ab}, ${alpha.toFixed(3)})`;
+          ctx.beginPath();
+          ctx.arc(n.x, n.y, 1.25 + e * 1.5, 0, Math.PI * 2);
+          ctx.fill();
         }
       }
 
@@ -351,32 +379,21 @@ export const WelcomeGuideModal: React.FC<WelcomeGuideModalProps> = ({
   onOpenCloudRoom,
 }) => {
   const [dontShow, setDontShow] = React.useState(true);
-  const cardRef = useRef<HTMLDivElement | null>(null);
-  const spotlightRef = useRef<HTMLDivElement | null>(null);
+  const heroRef = useRef<HTMLDivElement | null>(null);
 
-  const handleCardPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
-    const el = cardRef.current;
+  const handleHeroMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    const el = heroRef.current;
     if (!el) return;
     const rect = el.getBoundingClientRect();
-    const px = (e.clientX - rect.left) / rect.width;
-    const py = (e.clientY - rect.top) / rect.height;
-    const rotY = (px - 0.5) * 6.5;
-    const rotX = (0.5 - py) * 6.5;
-    el.style.transform = `perspective(1100px) rotateX(${rotX.toFixed(2)}deg) rotateY(${rotY.toFixed(2)}deg) translateZ(0)`;
-
-    if (spotlightRef.current) {
-      spotlightRef.current.style.opacity = '1';
-      spotlightRef.current.style.background = `radial-gradient(360px circle at ${(px * 100).toFixed(1)}% ${(py * 100).toFixed(1)}%, rgba(var(--cf-accent-rgb), 0.16), transparent 68%)`;
-    }
+    const px = (e.clientX - rect.left) / rect.width - 0.5;
+    const py = (e.clientY - rect.top) / rect.height - 0.5;
+    el.style.transform = `perspective(1200px) rotateX(${(-py * 3.5).toFixed(2)}deg) rotateY(${(px * 3.5).toFixed(2)}deg)`;
   };
 
-  const handleCardPointerLeave = () => {
-    if (cardRef.current) {
-      cardRef.current.style.transform =
-        'perspective(1100px) rotateX(0deg) rotateY(0deg) translateZ(0)';
-    }
-    if (spotlightRef.current) {
-      spotlightRef.current.style.opacity = '0';
+  const handleHeroLeave = () => {
+    if (heroRef.current) {
+      heroRef.current.style.transform =
+        'perspective(1200px) rotateX(0deg) rotateY(0deg)';
     }
   };
 
@@ -386,135 +403,169 @@ export const WelcomeGuideModal: React.FC<WelcomeGuideModalProps> = ({
         <motion.div
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
-          exit={{ opacity: 0 }}
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/68 backdrop-blur-md overflow-hidden"
+          exit={{ opacity: 0, transition: { duration: 0.25 } }}
+          onPointerMove={handleHeroMove}
+          onPointerLeave={handleHeroLeave}
+          className="fixed inset-0 z-50 flex flex-col justify-between overflow-y-auto overflow-x-hidden"
+          style={{
+            background: 'var(--cf-bg)',
+            color: 'var(--cf-text)',
+          }}
         >
-          {/* Full-screen Interactive Magnetic Matrix Field */}
-          <InteractiveMatrixCanvas />
+          {/* Full-Screen Antigravity-inspired Interactive Matrix Field */}
+          <AntigravityMatrixCanvas />
 
-          {/* 3D Perspective Tilt Wrapper */}
+          {/* Subtle Top Ambient Glow */}
           <div
-            ref={cardRef}
-            onPointerMove={handleCardPointerMove}
-            onPointerLeave={handleCardPointerLeave}
-            className="relative z-10 w-full max-w-xl transition-transform duration-200 ease-out will-change-transform"
-          >
-            <GlassPanel
-              sheen
-              initial={{ opacity: 0, scale: 0.94, y: 24 }}
-              animate={{ opacity: 1, scale: 1, y: 0 }}
-              exit={{ opacity: 0, scale: 0.95, y: 12 }}
-              transition={IOS_SHEET}
-              className="relative w-full rounded-[30px] p-6 sm:p-7 space-y-5 overflow-hidden"
-            >
-              {/* Mouse-tracking Spotlight Sheen */}
-              <div
-                ref={spotlightRef}
-                className="pointer-events-none absolute inset-0 opacity-0 transition-opacity duration-300"
-              />
+            className="pointer-events-none fixed -top-40 left-1/2 -translate-x-1/2 w-[780px] h-[420px] rounded-full blur-3xl opacity-35"
+            style={{
+              background:
+                'radial-gradient(circle, var(--cf-accent-1), transparent 70%)',
+            }}
+          />
 
-              {/* Brand Header */}
-              <div className="relative z-10 flex items-center gap-3">
-                <div
-                  className="w-11 h-11 rounded-2xl text-white flex items-center justify-center shrink-0"
-                  style={{
-                    background:
-                      'linear-gradient(135deg, var(--cf-accent-1), var(--cf-accent-2))',
-                    boxShadow: '0 8px 26px -4px rgba(var(--cf-accent-rgb), 0.65)',
-                  }}
-                >
-                  <Sparkles className="w-5 h-5" />
-                </div>
-                <div>
-                  <div className="flex items-center gap-2">
-                    <h1 className="text-lg font-bold tracking-tight">
-                      欢迎使用 RogueForge Studio
-                    </h1>
-                    <span
-                      className="text-[10px] px-2 py-0.5 rounded-full font-semibold tracking-wider uppercase"
-                      style={{
-                        background: 'rgba(var(--cf-accent-rgb), 0.18)',
-                        color: 'var(--cf-accent-1)',
-                        border: '1px solid rgba(var(--cf-accent-rgb), 0.35)',
-                      }}
-                    >
-                      v2.0
-                    </span>
-                  </div>
-                  <p className="text-xs opacity-65 mt-0.5">
-                    肉鸽卡牌游戏全栈设计工坊 · 本地实时保存 · 免费云端房间协作
-                  </p>
-                </div>
+          {/* Top Minimalist Header Bar */}
+          <header className="relative z-10 w-full max-w-6xl mx-auto px-6 sm:px-10 pt-6 flex items-center justify-between gap-4">
+            <div className="flex items-center gap-2.5">
+              <div
+                className="w-8 h-8 rounded-xl text-white flex items-center justify-center"
+                style={{
+                  background:
+                    'linear-gradient(135deg, var(--cf-accent-1), var(--cf-accent-2))',
+                  boxShadow: '0 6px 20px -4px rgba(var(--cf-accent-rgb), 0.55)',
+                }}
+              >
+                <Sparkles className="w-4 h-4" />
+              </div>
+              <span className="font-bold tracking-tight text-sm sm:text-base">
+                RogueForge Studio
+              </span>
+              <span
+                className="text-[10px] px-2 py-0.5 rounded-full font-semibold uppercase tracking-wider"
+                style={{
+                  background: 'rgba(var(--cf-accent-rgb), 0.14)',
+                  color: 'var(--cf-accent-1)',
+                  border: '1px solid rgba(var(--cf-accent-rgb), 0.28)',
+                }}
+              >
+                v2.0
+              </span>
+            </div>
+
+            <div className="hidden sm:inline-flex items-center gap-1.5 text-xs opacity-65 px-3 py-1 rounded-full border border-[var(--cf-border)] bg-black/10 backdrop-blur-md">
+              <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />
+              本地优先存储 · 隐私隔离 · MIT 开源
+            </div>
+          </header>
+
+          {/* Center Hero Stage */}
+          <main className="relative z-10 flex-1 flex flex-col items-center justify-center px-6 py-10">
+            <motion.div
+              ref={heroRef}
+              initial={{ opacity: 0, y: 22, scale: 0.97 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: -12, scale: 0.98 }}
+              transition={IOS_SHEET}
+              className="w-full max-w-4xl text-center space-y-7 transition-transform duration-200 ease-out will-change-transform"
+            >
+              {/* Floating Minimal Pill Tag */}
+              <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full text-xs font-medium border border-[var(--cf-border)] bg-black/15 backdrop-blur-md">
+                <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
+                肉鸽卡牌游戏全栈设计工坊
               </div>
 
-              {/* 5 Modules Quick Overview */}
-              <div className="relative z-10 grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              {/* Hero Display Title */}
+              <div className="space-y-3">
+                <h1 className="text-4xl sm:text-6xl font-extrabold tracking-tight leading-[1.08]">
+                  <span
+                    className="bg-clip-text text-transparent"
+                    style={{
+                      backgroundImage:
+                        'linear-gradient(135deg, var(--cf-text) 25%, var(--cf-accent-1) 75%, var(--cf-accent-2) 100%)',
+                    }}
+                  >
+                    构思你的下一款肉鸽神作
+                  </span>
+                </h1>
+                <p className="text-sm sm:text-base opacity-70 max-w-2xl mx-auto leading-relaxed">
+                  集卡牌排版、事件节点流、网格背包、敌人图鉴与遗物系统于一体。
+                  默认 100% 本地浏览器实时保存，亦可一键生成房间码与队友安全同步。
+                </p>
+              </div>
+
+              {/* Primary CTA Row */}
+              <div className="flex flex-wrap items-center justify-center gap-3 pt-1">
+                <GlassButton
+                  size="md"
+                  variant="primary"
+                  onClick={() => onEnterWorkspace(dontShow)}
+                  className="px-7 py-2.5 text-sm font-semibold shadow-xl"
+                >
+                  进入工坊
+                  <ArrowRight className="w-4 h-4" />
+                </GlassButton>
+                <GlassButton
+                  size="md"
+                  onClick={() => {
+                    onEnterWorkspace(dontShow);
+                    onOpenImport();
+                  }}
+                  className="px-5 py-2.5 text-sm"
+                >
+                  <Upload className="w-4 h-4" />
+                  导入 JSON
+                </GlassButton>
+                <GlassButton
+                  size="md"
+                  onClick={() => {
+                    onEnterWorkspace(dontShow);
+                    onOpenCloudRoom();
+                  }}
+                  className="px-5 py-2.5 text-sm"
+                >
+                  <Cloud className="w-4 h-4" />
+                  加入云端房间
+                </GlassButton>
+              </div>
+
+              {/* 5 Minimalist Feature Pills Grid */}
+              <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5 pt-4 text-left">
                 {FEATURES.map((f, idx) => {
                   const Icon = f.icon;
                   return (
                     <motion.div
                       key={f.title}
-                      initial={{ opacity: 0, y: 10 }}
+                      initial={{ opacity: 0, y: 14 }}
                       animate={{ opacity: 1, y: 0 }}
-                      transition={{ delay: 0.05 * idx, duration: 0.28 }}
-                      className="p-3 rounded-2xl bg-black/22 border border-[var(--cf-border)] hover:border-[var(--cf-accent-1)]/50 transition-colors flex items-start gap-2.5"
+                      transition={{ delay: 0.06 * idx + 0.1, duration: 0.32 }}
+                      className="liquid-glass rounded-2xl p-3.5 space-y-1.5 hover:border-[var(--cf-accent-1)]/50 transition-colors"
                     >
-                      <Icon className="w-4 h-4 text-[var(--cf-accent-1)] shrink-0 mt-0.5" />
-                      <div>
-                        <div className="text-xs font-semibold">{f.title}</div>
-                        <div className="text-[11px] opacity-65 mt-0.5 leading-snug">
-                          {f.desc}
-                        </div>
+                      <Icon className="w-4 h-4 text-[var(--cf-accent-1)]" />
+                      <div className="text-xs font-bold">{f.title}</div>
+                      <div className="text-[11px] opacity-65 leading-snug">
+                        {f.desc}
                       </div>
                     </motion.div>
                   );
                 })}
               </div>
+            </motion.div>
+          </main>
 
-              {/* Quick Start Actions */}
-              <div className="relative z-10 flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-[var(--cf-border)]">
-                <label className="inline-flex items-center gap-1.5 text-xs opacity-70 cursor-pointer select-none">
-                  <input
-                    type="checkbox"
-                    checked={dontShow}
-                    onChange={(e) => setDontShow(e.target.checked)}
-                  />
-                  下次自动进入工坊
-                </label>
-
-                <div className="flex items-center gap-2 flex-wrap">
-                  <GlassButton
-                    size="sm"
-                    onClick={() => {
-                      onEnterWorkspace(dontShow);
-                      onOpenImport();
-                    }}
-                  >
-                    <Upload className="w-3.5 h-3.5" />
-                    导入 JSON
-                  </GlassButton>
-                  <GlassButton
-                    size="sm"
-                    onClick={() => {
-                      onEnterWorkspace(dontShow);
-                      onOpenCloudRoom();
-                    }}
-                  >
-                    <Cloud className="w-3.5 h-3.5" />
-                    加入房间
-                  </GlassButton>
-                  <GlassButton
-                    size="sm"
-                    variant="primary"
-                    onClick={() => onEnterWorkspace(dontShow)}
-                  >
-                    开始构思
-                    <ArrowRight className="w-3.5 h-3.5" />
-                  </GlassButton>
-                </div>
-              </div>
-            </GlassPanel>
-          </div>
+          {/* Bottom Minimalist Footer */}
+          <footer className="relative z-10 w-full max-w-6xl mx-auto px-6 sm:px-10 pb-6 flex flex-wrap items-center justify-between gap-3 text-xs opacity-65">
+            <label className="inline-flex items-center gap-2 cursor-pointer select-none hover:opacity-100">
+              <input
+                type="checkbox"
+                checked={dontShow}
+                onChange={(e) => setDontShow(e.target.checked)}
+              />
+              下次直接进入工坊（随时可点右上角 ? 重温引导）
+            </label>
+            <span className="text-[11px]">
+              移动鼠标扰动矩阵力场 · 点击空白释放脉冲波
+            </span>
+          </footer>
         </motion.div>
       )}
     </AnimatePresence>

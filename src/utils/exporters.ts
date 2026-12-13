@@ -74,7 +74,7 @@ export function exportProjectJson(
   cards: CardItem[],
   mode: 'native' | 'legacy'
 ) {
-  const safeName = (project.projectName || 'card-forge').replace(/[\\/:*?"<>|]/g, '_');
+  const safeName = (project.projectName || 'rogue-forge').replace(/[\\/:*?"<>|]/g, '_');
   if (mode === 'legacy') {
     const payload = convertProjectToLegacy(project, cards);
     const blob = new Blob([JSON.stringify(payload, null, 2)], {
@@ -94,7 +94,7 @@ export function exportProjectJson(
 export function exportProjectMarkdown(project: ProjectData, cards: CardItem[]) {
   const classMap = new Map(project.classes.map((c) => [c.id, c]));
   const rarityMap = new Map(project.rarities.map((r) => [r.id, r]));
-  const safeName = (project.projectName || 'card-forge').replace(/[\\/:*?"<>|]/g, '_');
+  const safeName = (project.projectName || 'rogue-forge').replace(/[\\/:*?"<>|]/g, '_');
 
   const lines: string[] = [];
   lines.push(`# ${project.projectName}`);
@@ -172,19 +172,33 @@ export function exportProjectMarkdown(project: ProjectData, cards: CardItem[]) {
   // Events
   const events = project.events ?? [];
   if (events.length > 0) {
+    const enemyNameMap = new Map(
+      (project.enemies ?? []).map((en) => [en.id, en.name])
+    );
     lines.push('');
     lines.push('## 事件与奇遇');
     lines.push('');
     for (const evt of events) {
+      const stageTitleMap = new Map(
+        evt.stages.map((s, i) => [s.id, s.title || `Step ${i + 1}`])
+      );
       lines.push(`### ${evt.title}（${evt.category === 'chain' ? '多阶段连锁' : '单阶段'} · ${evt.act}）`);
       if (evt.background) lines.push(`> ${evt.background}`);
       for (const stg of evt.stages) {
         lines.push(`- **${stg.title}**${stg.triggerCondition ? `（条件：${stg.triggerCondition}）` : ''}：${stg.description}`);
         for (const ch of stg.choices) {
+          const nextTitle = ch.nextStageId
+            ? stageTitleMap.get(ch.nextStageId)
+            : undefined;
+          const battleEnemy = ch.battleEnemyId
+            ? enemyNameMap.get(ch.battleEnemyId)
+            : undefined;
           const parts = [
             ch.condition ? `条件:${ch.condition}` : '',
             ch.cost ? `代价:${ch.cost}` : '',
             ch.reward ? `收益:${ch.reward}` : '',
+            nextTitle ? `后续节点:→ ${nextTitle}` : '',
+            battleEnemy ? `战斗敌人:${battleEnemy}` : '',
             ch.flagSet ? `标记:${ch.flagSet}` : '',
           ].filter(Boolean);
           lines.push(`  - [${ch.label}] ${parts.join(' | ')}`);
@@ -253,10 +267,10 @@ export function exportProjectMarkdown(project: ProjectData, cards: CardItem[]) {
 export async function exportProjectExcel(project: ProjectData, cards: CardItem[]) {
   const classMap = new Map(project.classes.map((c) => [c.id, c]));
   const rarityMap = new Map(project.rarities.map((r) => [r.id, r]));
-  const safeName = (project.projectName || 'card-forge').replace(/[\\/:*?"<>|]/g, '_');
+  const safeName = (project.projectName || 'rogue-forge').replace(/[\\/:*?"<>|]/g, '_');
 
   const workbook = new ExcelJS.Workbook();
-  workbook.creator = 'CardForge';
+  workbook.creator = 'RogueForge Studio';
   workbook.created = new Date();
 
   const sheet = workbook.addWorksheet('卡牌总表', {
@@ -374,13 +388,17 @@ export async function exportProjectExcel(project: ProjectData, cards: CardItem[]
   // Events Sheet
   const events = project.events ?? [];
   if (events.length > 0) {
+    const enemyNameMap = new Map(
+      (project.enemies ?? []).map((en) => [en.id, en.name])
+    );
     const evtSheet = workbook.addWorksheet('事件与奇遇');
     evtSheet.columns = [
       { header: '事件标题', key: 'title', width: 20 },
       { header: '类型', key: 'category', width: 12 },
       { header: '章节', key: 'act', width: 12 },
-      { header: '阶段', key: 'stage', width: 20 },
+      { header: '节点/阶段', key: 'stage', width: 20 },
       { header: '选项', key: 'choice', width: 18 },
+      { header: '流向/连线', key: 'target', width: 20 },
       { header: '条件', key: 'condition', width: 18 },
       { header: '代价', key: 'cost', width: 20 },
       { header: '收益/结算', key: 'reward', width: 28 },
@@ -390,6 +408,9 @@ export async function exportProjectExcel(project: ProjectData, cards: CardItem[]
     h.font = { bold: true, color: { argb: 'FFFFFFFF' } };
     h.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF0F172A' } };
     for (const evt of events) {
+      const stageTitleMap = new Map(
+        evt.stages.map((s, i) => [s.id, s.title || `Step ${i + 1}`])
+      );
       for (const stg of evt.stages) {
         if (stg.choices.length === 0) {
           evtSheet.addRow({
@@ -398,6 +419,7 @@ export async function exportProjectExcel(project: ProjectData, cards: CardItem[]
             act: evt.act,
             stage: stg.title,
             choice: '（无选项）',
+            target: '',
             condition: stg.triggerCondition ?? '',
             cost: '',
             reward: stg.description,
@@ -405,12 +427,18 @@ export async function exportProjectExcel(project: ProjectData, cards: CardItem[]
           });
         } else {
           for (const ch of stg.choices) {
+            const targetStr = ch.nextStageId
+              ? `→ ${stageTitleMap.get(ch.nextStageId) ?? ch.nextStageId}`
+              : ch.battleEnemyId
+                ? `战斗: ${enemyNameMap.get(ch.battleEnemyId) ?? ch.battleEnemyId}`
+                : '';
             evtSheet.addRow({
               title: evt.title,
               category: evt.category === 'chain' ? '多阶段连锁' : '单阶段',
               act: evt.act,
               stage: stg.title,
               choice: ch.label,
+              target: targetStr,
               condition: ch.condition ?? '',
               cost: ch.cost ?? '',
               reward: ch.reward ?? '',
@@ -522,7 +550,7 @@ async function renderCardToImage(
   card: CardItem,
   project: ProjectData
 ): Promise<HTMLImageElement> {
-  const markup = renderToStaticMarkup(
+  const rawMarkup = renderToStaticMarkup(
     React.createElement(SvgCardCanvas, {
       card,
       layout: project.layout,
@@ -531,6 +559,12 @@ async function renderCardToImage(
       effectTemplates: project.effectTemplates,
       editableLayout: false,
     })
+  );
+
+  // Ensure explicit width/height on serialized SVG for cross-browser Image rendering
+  const markup = rawMarkup.replace(
+    '<svg ',
+    `<svg width="${CARD_W}" height="${CARD_H}" `
   );
 
   const svgBlob = new Blob([markup], { type: 'image/svg+xml;charset=utf-8' });

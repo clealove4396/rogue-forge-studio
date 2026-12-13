@@ -34,6 +34,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
   const [scope, setScope] = useState<'filtered' | 'all'>('filtered');
   const [gridPreset, setGridPreset] = useState<PageGridPreset>('3x3');
   const [busyText, setBusyText] = useState<string | null>(null);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const targetCards = scope === 'filtered' ? filteredCards : project.cards;
   const hasAnyData =
@@ -45,8 +46,13 @@ export const ExportModal: React.FC<ExportModalProps> = ({
 
   const runAsync = async (label: string, fn: () => Promise<void>) => {
     setBusyText(label);
+    setErrorMsg(null);
     try {
       await fn();
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error ? `导出失败：${err.message}` : '导出过程中发生错误，请重试'
+      );
     } finally {
       setBusyText(null);
     }
@@ -105,18 +111,24 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                 </div>
               </div>
 
+              {errorMsg && (
+                <div className="p-2.5 rounded-2xl bg-rose-500/15 border border-rose-400/35 text-xs text-rose-400">
+                  {errorMsg}
+                </div>
+              )}
+
               {/* Data formats grid */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                 <button
                   disabled={!!busyText || !hasAnyData}
                   onClick={() => exportProjectMarkdown(project, targetCards)}
-                  className="p-3.5 rounded-2xl bg-white/[0.06] hover:bg-pink-400/14 border border-pink-200/15 text-left flex items-start gap-3 cursor-pointer transition-all disabled:opacity-45"
+                  className="p-3.5 rounded-2xl bg-black/15 hover:bg-black/25 border border-[var(--cf-border)] text-left flex items-start gap-3 cursor-pointer transition-all disabled:opacity-45"
                 >
-                  <FileText className="w-5 h-5 text-pink-400 shrink-0 mt-0.5" />
+                  <FileText className="w-5 h-5 text-[var(--cf-accent-1)] shrink-0 mt-0.5" />
                   <div>
                     <div className="text-xs font-bold">Markdown (.md)</div>
                     <div className="text-[11px] opacity-65 mt-0.5">
-                      总览表格 + 事件 / 背包 / 敌人 / 遗物
+                      总览表格 + 事件连线 / 背包 / 敌人 / 遗物
                     </div>
                   </div>
                 </button>
@@ -128,13 +140,13 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                       exportProjectExcel(project, targetCards)
                     )
                   }
-                  className="p-3.5 rounded-2xl bg-white/[0.06] hover:bg-pink-400/14 border border-pink-200/15 text-left flex items-start gap-3 cursor-pointer transition-all disabled:opacity-45"
+                  className="p-3.5 rounded-2xl bg-black/15 hover:bg-black/25 border border-[var(--cf-border)] text-left flex items-start gap-3 cursor-pointer transition-all disabled:opacity-45"
                 >
                   <FileSpreadsheet className="w-5 h-5 text-emerald-400 shrink-0 mt-0.5" />
                   <div>
                     <div className="text-xs font-bold">Excel 表格 (.xlsx)</div>
                     <div className="text-[11px] opacity-65 mt-0.5">
-                      6 个工作表 + 卡牌品质自动按 RGB 上色
+                      6 个工作表 + 品质 RGB 上色 + 事件节点流向
                     </div>
                   </div>
                 </button>
@@ -144,9 +156,9 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                   onClick={() =>
                     exportProjectJson(project, project.cards, 'native')
                   }
-                  className="p-3.5 rounded-2xl bg-white/[0.06] hover:bg-pink-400/14 border border-pink-200/15 text-left flex items-start gap-3 cursor-pointer transition-all disabled:opacity-45"
+                  className="p-3.5 rounded-2xl bg-black/15 hover:bg-black/25 border border-[var(--cf-border)] text-left flex items-start gap-3 cursor-pointer transition-all disabled:opacity-45"
                 >
-                  <FileJson className="w-5 h-5 text-amber-300 shrink-0 mt-0.5" />
+                  <FileJson className="w-5 h-5 text-amber-400 shrink-0 mt-0.5" />
                   <div>
                     <div className="text-xs font-bold">RogueForge 完整工程 JSON</div>
                     <div className="text-[11px] opacity-65 mt-0.5">
@@ -160,7 +172,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                   onClick={() =>
                     exportProjectJson(project, targetCards, 'legacy')
                   }
-                  className="p-3.5 rounded-2xl bg-white/[0.06] hover:bg-pink-400/14 border border-pink-200/15 text-left flex items-start gap-3 cursor-pointer transition-all disabled:opacity-45"
+                  className="p-3.5 rounded-2xl bg-black/15 hover:bg-black/25 border border-[var(--cf-border)] text-left flex items-start gap-3 cursor-pointer transition-all disabled:opacity-45"
                 >
                   <FileCode2 className="w-5 h-5 text-rose-400 shrink-0 mt-0.5" />
                   <div>
@@ -173,10 +185,10 @@ export const ExportModal: React.FC<ExportModalProps> = ({
               </div>
 
               {/* Paged Screenshot Exporter */}
-              <div className="p-4 rounded-2xl bg-gradient-to-br from-pink-500/15 to-rose-500/10 border border-pink-300/20 space-y-3">
+              <div className="p-4 rounded-2xl bg-black/15 border border-[var(--cf-border)] space-y-3">
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
-                    <Images className="w-4 h-4 text-pink-400" />
+                    <Images className="w-4 h-4 text-[var(--cf-accent-1)]" />
                     <span className="text-xs font-bold">
                       分页图集与单卡 PNG 导出
                     </span>
@@ -197,8 +209,8 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                       onClick={() => setGridPreset(id)}
                       className={`px-3 py-1.5 text-xs rounded-full cursor-pointer transition-all ${
                         gridPreset === id
-                          ? 'bg-pink-500 text-white shadow-sm font-semibold'
-                          : 'bg-white/8 hover:bg-pink-400/15 text-pink-100/80'
+                          ? 'liquid-active-chip font-semibold'
+                          : 'bg-black/15 border border-[var(--cf-border)] opacity-75 hover:opacity-100'
                       }`}
                     >
                       {label}

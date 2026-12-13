@@ -1,7 +1,18 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Crosshair, LayoutGrid, Plus, Trash2, Unlink } from 'lucide-react';
+import {
+  Crosshair,
+  LayoutGrid,
+  Plus,
+  Trash2,
+  Unlink,
+  ZoomIn,
+  ZoomOut,
+} from 'lucide-react';
 import { EventOutcomeType, EventStage, GameEvent } from '../types/card';
 import { GlassButton } from './LiquidGlass';
+
+const MIN_ZOOM = 0.35;
+const MAX_ZOOM = 2.0;
 
 const NODE_W = 258;
 const HEADER_H = 44;
@@ -97,6 +108,12 @@ export const EventFlowCanvas: React.FC<EventFlowCanvasProps> = ({
 }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const [pan, setPan] = useState({ x: 0, y: 0 });
+  const [zoom, setZoom] = useState(1);
+  const panRef = useRef(pan);
+  const zoomRef = useRef(zoom);
+  panRef.current = pan;
+  zoomRef.current = zoom;
+
   const [panning, setPanning] = useState<{
     startX: number;
     startY: number;
@@ -126,14 +143,66 @@ export const EventFlowCanvas: React.FC<EventFlowCanvasProps> = ({
 
   const [hoverTargetStageId, setHoverTargetStageId] = useState<string | null>(null);
 
-  // Reset pan & active interactions whenever switching event
+  // Reset pan, zoom & active interactions whenever switching event
   useEffect(() => {
     setPan({ x: 0, y: 0 });
+    setZoom(1);
     setPanning(null);
     setDraggingNode(null);
     setConnecting(null);
     setHoverTargetStageId(null);
   }, [event.id]);
+
+  // Smooth cursor-centered wheel zoom (non-passive so page does not scroll)
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el) return;
+    const onWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      const rect = el.getBoundingClientRect();
+      const mouseX = e.clientX - rect.left;
+      const mouseY = e.clientY - rect.top;
+
+      const prevZoom = zoomRef.current;
+      const prevPan = panRef.current;
+      const factor = e.deltaY < 0 ? 1.12 : 1 / 1.12;
+      const nextZoom = Math.min(
+        MAX_ZOOM,
+        Math.max(MIN_ZOOM, Number((prevZoom * factor).toFixed(3)))
+      );
+      if (nextZoom === prevZoom) return;
+
+      const canvasX = (mouseX - prevPan.x) / prevZoom;
+      const canvasY = (mouseY - prevPan.y) / prevZoom;
+      setZoom(nextZoom);
+      setPan({
+        x: mouseX - canvasX * nextZoom,
+        y: mouseY - canvasY * nextZoom,
+      });
+    };
+    el.addEventListener('wheel', onWheel, { passive: false });
+    return () => el.removeEventListener('wheel', onWheel);
+  }, []);
+
+  const zoomBy = (factor: number) => {
+    const el = containerRef.current;
+    const prevZoom = zoomRef.current;
+    const prevPan = panRef.current;
+    const nextZoom = Math.min(
+      MAX_ZOOM,
+      Math.max(MIN_ZOOM, Number((prevZoom * factor).toFixed(3)))
+    );
+    if (nextZoom === prevZoom) return;
+    const cx = el ? el.clientWidth / 2 : 0;
+    const cy = el ? el.clientHeight / 2 : 0;
+    const canvasX = (cx - prevPan.x) / prevZoom;
+    const canvasY = (cy - prevPan.y) / prevZoom;
+    setZoom(nextZoom);
+    setPan({
+      x: cx - canvasX * nextZoom,
+      y: cy - canvasY * nextZoom,
+    });
+  };
 
   const getStagePos = (stage: EventStage, idx: number): { x: number; y: number } => {
     if (draggingNode && draggingNode.stageId === stage.id) {
@@ -163,8 +232,8 @@ export const EventFlowCanvas: React.FC<EventFlowCanvasProps> = ({
     const rect = containerRef.current?.getBoundingClientRect();
     if (!rect) return { x: 0, y: 0 };
     return {
-      x: clientX - rect.left - pan.x,
-      y: clientY - rect.top - pan.y,
+      x: (clientX - rect.left - pan.x) / zoom,
+      y: (clientY - rect.top - pan.y) / zoom,
     };
   };
 
@@ -243,11 +312,13 @@ export const EventFlowCanvas: React.FC<EventFlowCanvasProps> = ({
 
     if (draggingNode) {
       const nextX =
-        Math.round((draggingNode.origX + (e.clientX - draggingNode.startClientX)) / 8) *
-        8;
+        Math.round(
+          (draggingNode.origX + (e.clientX - draggingNode.startClientX) / zoom) / 8
+        ) * 8;
       const nextY =
-        Math.round((draggingNode.origY + (e.clientY - draggingNode.startClientY)) / 8) *
-        8;
+        Math.round(
+          (draggingNode.origY + (e.clientY - draggingNode.startClientY) / zoom) / 8
+        ) * 8;
       if (nextX !== draggingNode.curX || nextY !== draggingNode.curY) {
         setDraggingNode((prev) =>
           prev ? { ...prev, curX: nextX, curY: nextY } : null
@@ -362,21 +433,24 @@ export const EventFlowCanvas: React.FC<EventFlowCanvasProps> = ({
       style={{
         backgroundImage:
           'radial-gradient(rgba(var(--cf-accent-rgb), 0.22) 1px, transparent 1px)',
-        backgroundSize: '24px 24px',
+        backgroundSize: `${24 * zoom}px ${24 * zoom}px`,
         backgroundPosition: `${pan.x}px ${pan.y}px`,
       }}
     >
       {/* Floating Canvas Toolbar (pointer-events-none wrapper so hint never blocks pan) */}
       <div className="absolute top-3 left-3 right-3 z-30 flex items-center gap-1.5 flex-wrap pointer-events-none">
-        <div className="pointer-events-auto flex items-center gap-1.5">
+        <div className="pointer-events-auto flex items-center gap-1.5 flex-wrap">
           <GlassButton
             size="xs"
             variant="primary"
             onClick={() => {
               const slot = event.stages.length % 5;
               onAddStage({
-                x: Math.round((-pan.x + 64 + slot * 52) / 8) * 8,
-                y: Math.round((-pan.y + 72 + (event.stages.length % 3) * 48) / 8) * 8,
+                x: Math.round((-pan.x / zoom + 64 + slot * 52) / 8) * 8,
+                y:
+                  Math.round(
+                    (-pan.y / zoom + 72 + (event.stages.length % 3) * 48) / 8
+                  ) * 8,
               });
             }}
           >
@@ -388,6 +462,7 @@ export const EventFlowCanvas: React.FC<EventFlowCanvasProps> = ({
             onClick={() => {
               onAutoLayout();
               setPan({ x: 0, y: 0 });
+              setZoom(1);
             }}
           >
             <LayoutGrid className="w-3 h-3" />
@@ -395,22 +470,53 @@ export const EventFlowCanvas: React.FC<EventFlowCanvasProps> = ({
           </GlassButton>
           <GlassButton
             size="xs"
-            onClick={() => setPan({ x: 0, y: 0 })}
-            title="回到画布原点"
+            onClick={() => {
+              setPan({ x: 0, y: 0 });
+              setZoom(1);
+            }}
+            title="回到画布原点并重置缩放"
           >
             <Crosshair className="w-3 h-3" />
             重置视图
           </GlassButton>
+
+          {/* Zoom Controls */}
+          <div className="inline-flex items-center rounded-full bg-black/25 border border-[var(--cf-border)] px-1 py-0.5 text-[11px]">
+            <button
+              onClick={() => zoomBy(1 / 1.2)}
+              title="缩小画布"
+              className="p-1 rounded-full hover:bg-white/10 cursor-pointer opacity-80 hover:opacity-100"
+            >
+              <ZoomOut className="w-3 h-3" />
+            </button>
+            <button
+              onClick={() => setZoom(1)}
+              title="点击恢复 100%"
+              className="px-1.5 font-mono tabular-nums opacity-85 hover:opacity-100 cursor-pointer"
+            >
+              {Math.round(zoom * 100)}%
+            </button>
+            <button
+              onClick={() => zoomBy(1.2)}
+              title="放大画布"
+              className="p-1 rounded-full hover:bg-white/10 cursor-pointer opacity-80 hover:opacity-100"
+            >
+              <ZoomIn className="w-3 h-3" />
+            </button>
+          </div>
         </div>
         <span className="text-[11px] opacity-60 px-2.5 py-1 rounded-full bg-black/20">
-          按住空白拖动画布 · 从选项右侧圆点拖线连接或新建分支
+          滚轮缩放 · 拖动空白平移 · 右侧圆点拖线连接或新建分支
         </span>
       </div>
 
       {/* Transformed Graph Layer */}
       <div
         className="absolute inset-0 pointer-events-none"
-        style={{ transform: `translate3d(${pan.x}px, ${pan.y}px, 0)` }}
+        style={{
+          transformOrigin: '0 0',
+          transform: `translate3d(${pan.x}px, ${pan.y}px, 0) scale(${zoom})`,
+        }}
       >
         {/* Bottom SVG Wires Layer */}
         <svg
