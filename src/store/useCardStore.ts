@@ -1,9 +1,5 @@
 import { create } from 'zustand';
 import {
-  createDefaultBackpackItems,
-  createDefaultEnemies,
-  createDefaultEvents,
-  createDefaultRelics,
   createInitialProject,
   DEFAULT_LAYOUT,
 } from '../data/defaults';
@@ -378,7 +374,6 @@ export const useCardStore = create<CardForgeState>((set, get) => {
     hydrate: async () => {
       const saved = await loadProjectFromDB();
       if (saved && saved.cards) {
-        const now = Date.now();
         const mergedLayout = { ...structuredClone(DEFAULT_LAYOUT), ...saved.layout };
         const mergedProject: ProjectData = {
           ...createInitialProject(),
@@ -387,18 +382,10 @@ export const useCardStore = create<CardForgeState>((set, get) => {
           forms: saved.forms?.length ? saved.forms : ['标准', '强化'],
           layout: mergedLayout,
           customFieldDefs: saved.customFieldDefs ?? [],
-          events: Array.isArray(saved.events)
-            ? saved.events
-            : createDefaultEvents(now),
-          backpackItems: Array.isArray(saved.backpackItems)
-            ? saved.backpackItems
-            : createDefaultBackpackItems(now),
-          enemies: Array.isArray(saved.enemies)
-            ? saved.enemies
-            : createDefaultEnemies(now),
-          relics: Array.isArray(saved.relics)
-            ? saved.relics
-            : createDefaultRelics(now),
+          events: Array.isArray(saved.events) ? saved.events : [],
+          backpackItems: Array.isArray(saved.backpackItems) ? saved.backpackItems : [],
+          enemies: Array.isArray(saved.enemies) ? saved.enemies : [],
+          relics: Array.isArray(saved.relics) ? saved.relics : [],
         };
         set({
           project: mergedProject,
