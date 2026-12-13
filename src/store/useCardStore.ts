@@ -8,6 +8,7 @@ import {
 import { loadProjectFromDB, saveProjectToDB } from '../db/storage';
 import {
   BackpackItem,
+  BackpackItemCategory,
   CardElementId,
   CardElementLayout,
   CardItem,
@@ -22,17 +23,24 @@ import {
   EventStage,
   GameEvent,
   KeywordDef,
+  migrateRelicsToBackpack,
   ProjectData,
   RarityDef,
-  RelicItem,
   renderSegmentsText,
   StudioModule,
 } from '../types/card';
+import { getClientId } from '../utils/cloudSync';
 import {
   convertLegacyToProject,
   isLegacyProjectJson,
 } from '../utils/legacyCompat';
 import { mergeProjectsNonDestructive } from '../utils/projectMerge';
+import {
+  applySyncOps,
+  coalescePendingOps,
+  diffProjectToOps,
+  type SyncOp,
+} from '../utils/syncOps';
 
 export type SaveStatus = 'loading' | 'saving' | 'saved' | 'error';
 export type SortBy =
@@ -152,6 +160,12 @@ interface CardForgeState {
   // Undo / Redo
   past: ProjectData[];
   future: ProjectData[];
+
+  // Online-office op-log queue
+  pendingOps: SyncOp[];
+  ackPendingOps: (opIds: string[]) => void;
+  clearPendingOps: () => void;
+  applyRemoteOps: (ops: SyncOp[]) => void;
 
   // Lifecycle
   hydrate: () => Promise<void>;
@@ -280,8 +294,8 @@ interface CardForgeState {
   ) => void;
   deleteEventChoice: (eventId: string, stageId: string, choiceId: string) => void;
 
-  // Module 3: Backpack Items
-  addBackpackItem: () => string;
+  // Module 3: Backpack Items (incl. Relics)
+  addBackpackItem: (presetCategory?: BackpackItemCategory) => string;
   duplicateBackpackItem: (id: string) => string | null;
   updateBackpackItem: (id: string, patch: Partial<BackpackItem>) => void;
   deleteBackpackItem: (id: string) => void;
@@ -298,12 +312,6 @@ interface CardForgeState {
     patch: Partial<EnemyIntent>
   ) => void;
   deleteEnemyIntent: (enemyId: string, intentId: string) => void;
-
-  // Module 5: Relics
-  addRelic: () => string;
-  duplicateRelic: (id: string) => string | null;
-  updateRelic: (id: string, patch: Partial<RelicItem>) => void;
-  deleteRelic: (id: string) => void;
 }
 
 const uid = (prefix: string) =>
@@ -372,12 +380,16 @@ export const useCardStore = create<CardForgeState>((set, get) => {
   ) => {
     const state = get();
     const prev = state.project;
-    const next = { ...updater(prev), updatedAt: Date.now() };
+    const rawNext = { ...updater(prev), updatedAt: Date.now() };
+    const next = migrateRelicsToBackpack(rawNext);
+    const ops = diffProjectToOps(prev, next, getClientId());
     const past = recordHistory ? [...state.past.slice(-39), prev] : state.past;
     set({
       project: next,
       past,
       future: recordHistory ? [] : state.future,
+      pendingOps:
+        ops.length > 0 ? coalescePendingOps(state.pendingOps, ops) : state.pendingOps,
     });
     schedulePersist(get, set);
   };
@@ -410,6 +422,32 @@ export const useCardStore = create<CardForgeState>((set, get) => {
 
     past: [],
     future: [],
+    pendingOps: [],
+
+    ackPendingOps: (opIds) => {
+      if (!opIds || opIds.length === 0) return;
+      const ackSet = new Set(opIds);
+      set((s) => ({
+        pendingOps: s.pendingOps.filter((op) => !ackSet.has(op.opId)),
+      }));
+    },
+
+    clearPendingOps: () => set({ pendingOps: [] }),
+
+    applyRemoteOps: (ops) => {
+      if (!ops || ops.length === 0) return;
+      const state = get();
+      const protectedKeys = new Set(
+        state.pendingOps.map((op) => `${op.entityType}:${op.entityId}`)
+      );
+      const next = applySyncOps(state.project, ops, protectedKeys);
+      if (next === state.project) return;
+      set((s) => ({
+        project: next,
+        selectedCardId: s.selectedCardId ?? next.cards[0]?.id ?? null,
+      }));
+      schedulePersist(get, set);
+    },
 
     hydrate: async () => {
       const saved = await loadProjectFromDB();
@@ -441,7 +479,7 @@ export const useCardStore = create<CardForgeState>((set, get) => {
         const mergedJobs = Array.from(jobSet).filter(
           (j) => !(tombstones[`job:${j}`] > 0)
         );
-        const mergedProject: ProjectData = {
+        const mergedProject: ProjectData = migrateRelicsToBackpack({
           ...createInitialProject(),
           ...saved,
           version: 2,
@@ -455,7 +493,7 @@ export const useCardStore = create<CardForgeState>((set, get) => {
           backpackItems: Array.isArray(saved.backpackItems) ? saved.backpackItems : [],
           enemies: Array.isArray(saved.enemies) ? saved.enemies : [],
           relics: Array.isArray(saved.relics) ? saved.relics : [],
-        };
+        });
         set({
           project: mergedProject,
           hydrated: true,
@@ -655,25 +693,29 @@ export const useCardStore = create<CardForgeState>((set, get) => {
     },
 
     undo: () => {
-      const { past, project, future } = get();
+      const { past, project, future, pendingOps } = get();
       if (past.length === 0) return;
       const previous = past[past.length - 1];
+      const ops = diffProjectToOps(project, previous, getClientId());
       set({
         project: previous,
         past: past.slice(0, -1),
         future: [project, ...future.slice(0, 39)],
+        pendingOps: ops.length > 0 ? coalescePendingOps(pendingOps, ops) : pendingOps,
       });
       schedulePersist(get, set);
     },
 
     redo: () => {
-      const { past, project, future } = get();
+      const { past, project, future, pendingOps } = get();
       if (future.length === 0) return;
       const next = future[0];
+      const ops = diffProjectToOps(project, next, getClientId());
       set({
         project: next,
         past: [...past, project],
         future: future.slice(1),
+        pendingOps: ops.length > 0 ? coalescePendingOps(pendingOps, ops) : pendingOps,
       });
       schedulePersist(get, set);
     },
@@ -1821,25 +1863,29 @@ export const useCardStore = create<CardForgeState>((set, get) => {
         ),
       })),
 
-    /* ================= Module 3: Backpack Items ================= */
-    addBackpackItem: () => {
+    /* ================= Module 3: Backpack Items (incl. Relics) ================= */
+    addBackpackItem: (presetCategory) => {
       const id = uid('bp');
       const now = Date.now();
+      const isRelic = presetCategory === 'relic';
       const item: BackpackItem = {
         id,
-        name: '未命名道具',
-        category: 'equipment',
+        name: isRelic ? '未命名遗物' : '未命名物品',
+        category: presetCategory ?? 'equipment',
         rarityId: get().project.rarities[0]?.id ?? 'common',
-        shape: [
-          [1, 1],
-          [1, 0],
-        ],
-        color: '#f472b6',
+        shape: isRelic
+          ? [[1]]
+          : [
+              [1, 1],
+              [1, 0],
+            ],
+        color: isRelic ? '#f59e0b' : '#f472b6',
         effectText: '',
         description: '',
         stackable: false,
         maxStack: 1,
-        price: 50,
+        price: isRelic ? 0 : 50,
+        ...(isRelic ? { trigger: '常驻被动', relicTier: 'common' as const } : {}),
         tags: [],
         createdAt: now,
         updatedAt: now,
@@ -2008,57 +2054,6 @@ export const useCardStore = create<CardForgeState>((set, get) => {
               }
             : e
         ),
-      })),
-
-    /* ================= Module 5: Relics ================= */
-    addRelic: () => {
-      const id = uid('rel');
-      const now = Date.now();
-      const relic: RelicItem = {
-        id,
-        name: '未命名遗物',
-        tier: 'common',
-        rgb: { r: 56, g: 189, b: 248 },
-        trigger: '战斗开始',
-        effect: '',
-        flavor: '',
-        tags: [],
-        createdAt: now,
-        updatedAt: now,
-      };
-      mutateProject((p) => ({ ...p, relics: [relic, ...p.relics] }));
-      return id;
-    },
-
-    duplicateRelic: (id) => {
-      const src = get().project.relics.find((r) => r.id === id);
-      if (!src) return null;
-      const newId = uid('rel');
-      const now = Date.now();
-      const copy: RelicItem = {
-        ...structuredClone(src),
-        id: newId,
-        name: `${src.name} 副本`,
-        createdAt: now,
-        updatedAt: now,
-      };
-      mutateProject((p) => ({ ...p, relics: [copy, ...p.relics] }));
-      return newId;
-    },
-
-    updateRelic: (id, patch) =>
-      mutateProject((p) => ({
-        ...p,
-        relics: p.relics.map((r) =>
-          r.id === id ? { ...r, ...patch, updatedAt: Date.now() } : r
-        ),
-      })),
-
-    deleteRelic: (id) =>
-      mutateProject((p) => ({
-        ...p,
-        relics: p.relics.filter((r) => r.id !== id),
-        tombstones: { ...(p.tombstones ?? {}), [`relic:${id}`]: Date.now() },
       })),
   };
 });

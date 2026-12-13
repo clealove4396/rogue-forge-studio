@@ -1,6 +1,7 @@
 interface D1PreparedStatement {
   bind(...values: unknown[]): D1PreparedStatement;
   first<T = unknown>(): Promise<T | null>;
+  all<T = unknown>(): Promise<{ results?: T[] }>;
   run(): Promise<{ success: boolean }>;
 }
 
@@ -239,6 +240,202 @@ function mergeProjectsNonDestructiveServer(
   };
 }
 
+interface SyncOpServer {
+  opId: string;
+  clientId: string;
+  seq?: number;
+  entityType: 'card' | 'event' | 'backpack' | 'enemy' | 'meta';
+  entityId: string;
+  kind: 'upsert' | 'delete' | 'meta';
+  payload?: unknown;
+  ts: number;
+}
+
+interface RoomOpRow {
+  seq: number;
+  op_id: string;
+  client_id: string;
+  entity_type: 'card' | 'event' | 'backpack' | 'enemy' | 'meta';
+  entity_id: string;
+  kind: 'upsert' | 'delete' | 'meta';
+  payload_json: string | null;
+  ts: number;
+}
+
+const VALID_ENTITY_TYPES = new Set(['card', 'event', 'backpack', 'enemy', 'meta']);
+const VALID_OP_KINDS = new Set(['upsert', 'delete', 'meta']);
+const META_SYNC_FIELDS = [
+  'projectName',
+  'forms',
+  'jobs',
+  'classes',
+  'rarities',
+  'keywords',
+  'effectTemplates',
+  'customFieldDefs',
+  'layout',
+];
+
+function applyOpsToSnapshotServer(
+  stored: Record<string, unknown>,
+  ops: SyncOpServer[]
+): Record<string, unknown> {
+  if (!ops || ops.length === 0) return stored;
+
+  const next: Record<string, unknown> = {
+    ...stored,
+    tombstones: { ...((stored.tombstones as Record<string, number>) ?? {}) },
+  };
+  let maxTs = Number(stored.updatedAt) || 0;
+
+  const listKeyByType: Record<string, string> = {
+    card: 'cards',
+    event: 'events',
+    backpack: 'backpackItems',
+    enemy: 'enemies',
+  };
+
+  for (const op of ops) {
+    if (!op || !VALID_ENTITY_TYPES.has(op.entityType) || !op.entityId) continue;
+    maxTs = Math.max(maxTs, Number(op.ts) || 0);
+    const tombstones = (next.tombstones as Record<string, number>) ?? {};
+
+    if (
+      op.entityType === 'meta' &&
+      op.kind === 'meta' &&
+      op.payload &&
+      typeof op.payload === 'object'
+    ) {
+      const patch = op.payload as Record<string, unknown>;
+      for (const f of META_SYNC_FIELDS) {
+        if (f in patch && patch[f] !== undefined) {
+          next[f] = patch[f];
+        }
+      }
+      if (patch.tombstones && typeof patch.tombstones === 'object') {
+        const mergedT = { ...tombstones };
+        for (const [tk, tv] of Object.entries(patch.tombstones as Record<string, unknown>)) {
+          if (typeof tv === 'number' && tv > (mergedT[tk] ?? 0)) {
+            mergedT[tk] = tv;
+          }
+        }
+        next.tombstones = mergedT;
+        const deletedJobs = new Set(
+          Object.entries(mergedT)
+            .filter(([k, v]) => k.startsWith('job:') && v > 0)
+            .map(([k]) => k.slice(4))
+        );
+        if (deletedJobs.size > 0) {
+          if (Array.isArray(next.jobs)) {
+            next.jobs = (next.jobs as string[]).filter((j) => !deletedJobs.has(j));
+          }
+          if (Array.isArray(next.cards)) {
+            next.cards = (next.cards as Array<{ job?: string }>).map((c) =>
+              c.job && deletedJobs.has(c.job.trim()) ? { ...c, job: undefined } : c
+            );
+          }
+        }
+      }
+      continue;
+    }
+
+    const listKey = listKeyByType[op.entityType];
+    if (!listKey) continue;
+    const arr = Array.isArray(next[listKey])
+      ? [...(next[listKey] as Array<{ id?: string; updatedAt?: number }>)]
+      : [];
+    const tombKey = `${op.entityType}:${op.entityId}`;
+
+    if (op.kind === 'upsert' && op.payload && typeof op.payload === 'object') {
+      const inc = op.payload as { id?: string; updatedAt?: number };
+      const incTs = Number(inc.updatedAt ?? op.ts ?? 0);
+      const delAt = tombstones[tombKey] ?? 0;
+      if (delAt > incTs) continue;
+      if (delAt > 0) delete tombstones[tombKey];
+
+      const idx = arr.findIndex((x) => x && x.id === op.entityId);
+      if (idx === -1) {
+        arr.push(inc);
+      } else if (incTs >= Number(arr[idx]?.updatedAt ?? 0)) {
+        arr[idx] = inc;
+      }
+      next[listKey] = arr;
+    } else if (op.kind === 'delete') {
+      const delTs = Number(op.ts) || Date.now();
+      tombstones[tombKey] = Math.max(tombstones[tombKey] ?? 0, delTs);
+      next.tombstones = tombstones;
+      next[listKey] = arr.filter((x) => {
+        if (!x || x.id !== op.entityId) return true;
+        return Number(x.updatedAt ?? 0) > delTs;
+      });
+    }
+  }
+
+  next.version = 2;
+  next.updatedAt = Math.max(maxTs, Date.now());
+  return next;
+}
+
+async function getLatestSeq(db: D1Database, roomCode: string): Promise<number> {
+  try {
+    const res = await db
+      .prepare('SELECT COALESCE(MAX(seq), 0) AS max_seq FROM room_ops WHERE room_code = ?')
+      .bind(roomCode)
+      .first<{ max_seq: number }>();
+    return Number(res?.max_seq ?? 0);
+  } catch {
+    return 0;
+  }
+}
+
+async function fetchOpsSince(
+  db: D1Database,
+  roomCode: string,
+  sinceSeq: number,
+  excludeClientId?: string
+): Promise<{ latestSeq: number; ops: SyncOpServer[] }> {
+  try {
+    const res = await db
+      .prepare(
+        'SELECT seq, op_id, client_id, entity_type, entity_id, kind, payload_json, ts FROM room_ops WHERE room_code = ? AND seq > ? ORDER BY seq ASC LIMIT 200'
+      )
+      .bind(roomCode, sinceSeq)
+      .all<RoomOpRow>();
+    const rows = res.results ?? [];
+    if (rows.length === 0) {
+      const latestSeq = Math.max(sinceSeq, await getLatestSeq(db, roomCode));
+      return { latestSeq, ops: [] };
+    }
+    let latestSeq = sinceSeq;
+    const ops: SyncOpServer[] = [];
+    for (const r of rows) {
+      latestSeq = Math.max(latestSeq, Number(r.seq) || 0);
+      if (excludeClientId && r.client_id === excludeClientId) continue;
+      let payload: unknown = undefined;
+      if (r.payload_json) {
+        try {
+          payload = JSON.parse(r.payload_json);
+        } catch {
+          payload = undefined;
+        }
+      }
+      ops.push({
+        seq: Number(r.seq),
+        opId: r.op_id,
+        clientId: r.client_id,
+        entityType: r.entity_type,
+        entityId: r.entity_id,
+        kind: r.kind,
+        payload,
+        ts: Number(r.ts),
+      });
+    }
+    return { latestSeq, ops };
+  } catch {
+    return { latestSeq: sinceSeq, ops: [] };
+  }
+}
+
 async function touchPresenceAndCount(
   db: D1Database,
   roomCode: string,
@@ -373,6 +570,7 @@ export default {
         return json({
           code,
           version: 1,
+          latestSeq: 0,
           updatedAt: now,
           hasPasscode: Boolean(passcodeHash),
           onlineCount,
@@ -380,6 +578,139 @@ export default {
       } catch (err) {
         console.error('Create room error:', err);
         return json({ error: '创建房间失败' }, 500);
+      }
+    }
+
+    // GET / POST /api/rooms/:code/ops — Online-office incremental op-log sync
+    const opsMatch = url.pathname.match(/^\/api\/rooms\/([A-Za-z0-9-]+)\/ops$/);
+    if (opsMatch) {
+      const code = normalizeCode(opsMatch[1]);
+      const suppliedPass = request.headers.get('X-Room-Passcode') ?? '';
+      const cleanClient = (clientId ?? '').replace(/[^A-Za-z0-9_-]/g, '').slice(0, 32);
+      const now = Date.now();
+
+      const row = await env.DB.prepare(
+        'SELECT code, passcode_hash, project_json, version, updated_at FROM rooms WHERE code = ?'
+      )
+        .bind(code)
+        .first<{
+          code: string;
+          passcode_hash: string | null;
+          project_json: string;
+          version: number;
+          updated_at: number;
+        }>();
+
+      if (!row) {
+        return json({ error: `未找到房间 ${code}` }, 404);
+      }
+
+      if (row.passcode_hash) {
+        const hash = suppliedPass ? await hashPasscode(suppliedPass) : '';
+        if (hash !== row.passcode_hash) {
+          return json({ error: '房间密码不正确', needPasscode: true }, 401);
+        }
+      }
+
+      if (request.method === 'GET') {
+        const since = Math.max(0, Number(url.searchParams.get('since') || 0) || 0);
+        const onlineCount = await touchPresenceAndCount(env.DB, code, clientId, now);
+        const { latestSeq, ops } = await fetchOpsSince(
+          env.DB,
+          code,
+          since,
+          cleanClient || undefined
+        );
+        return json({
+          code: row.code,
+          version: row.version,
+          updatedAt: row.updated_at,
+          onlineCount,
+          latestSeq,
+          ops,
+        });
+      }
+
+      if (request.method === 'POST') {
+        try {
+          const body = (await request.json()) as {
+            ops?: SyncOpServer[];
+            sinceSeq?: number;
+          };
+          const rawOps = Array.isArray(body.ops) ? body.ops : [];
+          const validOps = rawOps.filter(
+            (op) =>
+              op &&
+              typeof op.opId === 'string' &&
+              op.opId.trim().length > 0 &&
+              VALID_ENTITY_TYPES.has(op.entityType) &&
+              typeof op.entityId === 'string' &&
+              op.entityId.length > 0 &&
+              VALID_OP_KINDS.has(op.kind)
+          );
+
+          const ackOpIds: string[] = [];
+          for (const op of validOps) {
+            const payloadJson =
+              op.payload !== undefined ? JSON.stringify(op.payload) : null;
+            await env.DB.prepare(
+              'INSERT OR IGNORE INTO room_ops (room_code, op_id, client_id, entity_type, entity_id, kind, payload_json, ts) VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
+            )
+              .bind(
+                code,
+                op.opId.slice(0, 64),
+                cleanClient || op.clientId || 'anon',
+                op.entityType,
+                op.entityId.slice(0, 128),
+                op.kind,
+                payloadJson,
+                Number(op.ts) || now
+              )
+              .run();
+            ackOpIds.push(op.opId);
+          }
+
+          let nextVersion = row.version;
+          let nextUpdatedAt = row.updated_at;
+
+          if (validOps.length > 0) {
+            const storedObj = JSON.parse(row.project_json) as Record<string, unknown>;
+            const nextProject = applyOpsToSnapshotServer(storedObj, validOps);
+            const projectStr = JSON.stringify(nextProject);
+            if (projectStr.length > 2_500_000) {
+              return json({ error: '项目体积超过 2.5MB 上限' }, 413);
+            }
+            nextVersion = row.version + 1;
+            nextUpdatedAt = now;
+            await env.DB.prepare(
+              'UPDATE rooms SET project_json = ?, version = ?, updated_at = ? WHERE code = ?'
+            )
+              .bind(projectStr, nextVersion, nextUpdatedAt, code)
+              .run();
+          }
+
+          const sinceSeq = Math.max(0, Number(body.sinceSeq ?? 0) || 0);
+          const { latestSeq, ops: remoteOps } = await fetchOpsSince(
+            env.DB,
+            code,
+            sinceSeq,
+            cleanClient || undefined
+          );
+          const onlineCount = await touchPresenceAndCount(env.DB, code, clientId, now);
+
+          return json({
+            code,
+            version: nextVersion,
+            updatedAt: nextUpdatedAt,
+            onlineCount,
+            latestSeq,
+            ackOpIds,
+            ops: remoteOps,
+          });
+        } catch (err) {
+          console.error('Push ops error:', err);
+          return json({ error: '增量同步失败' }, 500);
+        }
       }
     }
 
@@ -412,11 +743,13 @@ export default {
         }
 
         const onlineCount = await touchPresenceAndCount(env.DB, code, clientId, now);
+        const latestSeq = await getLatestSeq(env.DB, code);
 
         if (url.searchParams.get('meta') === '1') {
           return json({
             code: row.code,
             version: row.version,
+            latestSeq,
             updatedAt: row.updated_at,
             hasPasscode: Boolean(row.passcode_hash),
             onlineCount,
@@ -426,6 +759,7 @@ export default {
         return json({
           code: row.code,
           version: row.version,
+          latestSeq,
           updatedAt: row.updated_at,
           hasPasscode: Boolean(row.passcode_hash),
           onlineCount,
@@ -485,10 +819,12 @@ export default {
             .run();
 
           const onlineCount = await touchPresenceAndCount(env.DB, code, clientId, now);
+          const latestSeq = await getLatestSeq(env.DB, code);
 
           return json({
             code,
             version: nextVersion,
+            latestSeq,
             updatedAt: now,
             onlineCount,
             mergedProject: nextProject,

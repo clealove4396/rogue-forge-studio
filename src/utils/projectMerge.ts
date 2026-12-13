@@ -2,6 +2,7 @@ import {
   CardItem,
   ClassDef,
   EffectTemplate,
+  migrateRelicsToBackpack,
   ProjectData,
   RarityDef,
   renderCardDescription,
@@ -340,7 +341,7 @@ export function mergeProjectsNonDestructive(
   };
 
   return {
-    merged,
+    merged: migrateRelicsToBackpack(merged),
     stats: { addedCards, updatedCards, skippedDuplicateCards },
   };
 }

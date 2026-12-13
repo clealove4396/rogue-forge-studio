@@ -5,7 +5,6 @@ import {
   Cloud,
   Compass,
   Download,
-  Gem,
   Layers,
   Settings,
   Skull,
@@ -39,7 +38,6 @@ import { CardEditorPanel } from './components/CardEditorPanel';
 import { EventsWorkspace } from './components/EventsWorkspace';
 import { BackpackWorkspace } from './components/BackpackWorkspace';
 import { EnemiesWorkspace } from './components/EnemiesWorkspace';
-import { RelicsWorkspace } from './components/RelicsWorkspace';
 import { ConfigModal, type ConfigTab } from './components/ConfigModal';
 import { ExportModal } from './components/ExportModal';
 import {
@@ -50,8 +48,10 @@ import { WelcomeGuideModal } from './components/WelcomeGuideModal';
 import {
   createCloudRoom,
   fetchCloudRoom,
-  fetchCloudRoomMeta,
+  getClientId,
   leaveCloudRoomPresence,
+  pullCloudOps,
+  pushCloudOps,
   pushCloudRoom,
 } from './utils/cloudSync';
 
@@ -86,9 +86,8 @@ const MODULES: Array<{
 }> = [
   { id: 'cards', zh: '卡牌', en: 'Cards', icon: Layers },
   { id: 'events', zh: '事件', en: 'Events', icon: Compass },
-  { id: 'backpack', zh: '背包', en: 'Bag', icon: Backpack },
+  { id: 'backpack', zh: '物品', en: 'Items', icon: Backpack },
   { id: 'enemies', zh: '敌人', en: 'Enemies', icon: Skull },
-  { id: 'relics', zh: '遗物', en: 'Relics', icon: Gem },
 ];
 
 export default function App() {
@@ -113,11 +112,15 @@ export default function App() {
     tagFilterMode,
     sortBy,
     secondarySortBy,
+    pendingOps,
     hydrate,
     setActiveModule,
     setProjectName,
     importProjectJson,
     mergeProjectFromRemote,
+    ackPendingOps,
+    clearPendingOps,
+    applyRemoteOps,
     selectCard,
     addCard,
     undo,
@@ -137,9 +140,11 @@ export default function App() {
   const [cloudError, setCloudError] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const importInputRef = useRef<HTMLInputElement | null>(null);
-  const skipNextPushRef = useRef(false);
-  const lastSyncedUpdatedAtRef = useRef<number>(0);
   const urlRoomCheckedRef = useRef(false);
+  const roomSessionRef = useRef<ActiveRoomSession | null>(roomSession);
+  roomSessionRef.current = roomSession;
+  const broadcastRef = useRef<BroadcastChannel | null>(null);
+  const pushingOpsRef = useRef(false);
 
   const showToast = useCallback((msg: string) => {
     setToast(msg);
@@ -168,11 +173,12 @@ export default function App() {
           code: customCode || undefined,
           passcode: passcode || undefined,
         });
-        lastSyncedUpdatedAtRef.current = useCardStore.getState().project.updatedAt;
+        clearPendingOps();
         persistSession({
           code: meta.code,
           passcode,
           version: meta.version,
+          lastSeq: meta.latestSeq ?? 0,
           updatedAt: meta.updatedAt,
           autoSync: true,
           onlineCount: meta.onlineCount ?? 1,
@@ -194,7 +200,7 @@ export default function App() {
         setCloudSyncing(false);
       }
     },
-    [persistSession, showToast]
+    [clearPendingOps, persistSession, showToast]
   );
 
   const handleJoinRoom = useCallback(
@@ -205,13 +211,13 @@ export default function App() {
       setCloudError(null);
       try {
         const full = await fetchCloudRoom(normalized, passcode || undefined);
-        skipNextPushRef.current = true;
+        clearPendingOps();
         mergeProjectFromRemote(full.project);
-        lastSyncedUpdatedAtRef.current = useCardStore.getState().project.updatedAt;
         persistSession({
           code: full.code,
           passcode,
           version: full.version,
+          lastSeq: full.latestSeq ?? 0,
           updatedAt: full.updatedAt,
           autoSync: true,
           onlineCount: full.onlineCount ?? 1,
@@ -234,26 +240,26 @@ export default function App() {
         setCloudSyncing(false);
       }
     },
-    [mergeProjectFromRemote, persistSession, showToast]
+    [clearPendingOps, mergeProjectFromRemote, persistSession, showToast]
   );
 
   const handlePullNow = useCallback(async () => {
-    if (!roomSession) return;
+    const sess = roomSessionRef.current;
+    if (!sess) return;
     setCloudSyncing(true);
     setCloudError(null);
     try {
       const full = await fetchCloudRoom(
-        roomSession.code,
-        roomSession.passcode || undefined
+        sess.code,
+        sess.passcode || undefined
       );
-      skipNextPushRef.current = true;
       mergeProjectFromRemote(full.project);
-      lastSyncedUpdatedAtRef.current = useCardStore.getState().project.updatedAt;
       persistSession({
-        ...roomSession,
+        ...sess,
         version: full.version,
+        lastSeq: Math.max(sess.lastSeq ?? 0, full.latestSeq ?? 0),
         updatedAt: full.updatedAt,
-        onlineCount: full.onlineCount ?? roomSession.onlineCount ?? 1,
+        onlineCount: full.onlineCount ?? sess.onlineCount ?? 1,
       });
       showToast(
         useCardStore.getState().lang === 'en'
@@ -271,32 +277,33 @@ export default function App() {
     } finally {
       setCloudSyncing(false);
     }
-  }, [mergeProjectFromRemote, persistSession, roomSession, showToast]);
+  }, [mergeProjectFromRemote, persistSession, showToast]);
 
   const handlePushNow = useCallback(
     async (force = false) => {
-      if (!roomSession) return;
+      const sess = roomSessionRef.current;
+      if (!sess) return;
       setCloudSyncing(true);
       setCloudError(null);
       try {
         const currentProject = useCardStore.getState().project;
         const meta = await pushCloudRoom({
-          code: roomSession.code,
-          passcode: roomSession.passcode || undefined,
+          code: sess.code,
+          passcode: sess.passcode || undefined,
           project: currentProject,
-          baseVersion: roomSession.version,
+          baseVersion: sess.version,
           force,
         });
+        clearPendingOps();
         if (!force && meta.mergedProject) {
-          skipNextPushRef.current = true;
           mergeProjectFromRemote(meta.mergedProject);
         }
-        lastSyncedUpdatedAtRef.current = useCardStore.getState().project.updatedAt;
         persistSession({
-          ...roomSession,
+          ...sess,
           version: meta.version,
+          lastSeq: Math.max(sess.lastSeq ?? 0, meta.latestSeq ?? 0),
           updatedAt: meta.updatedAt,
-          onlineCount: meta.onlineCount ?? roomSession.onlineCount ?? 1,
+          onlineCount: meta.onlineCount ?? sess.onlineCount ?? 1,
         });
         showToast(
           useCardStore.getState().lang === 'en'
@@ -315,7 +322,7 @@ export default function App() {
         setCloudSyncing(false);
       }
     },
-    [mergeProjectFromRemote, persistSession, roomSession, showToast]
+    [clearPendingOps, mergeProjectFromRemote, persistSession, showToast]
   );
 
   // Auto-join ?room=CODE when opened via invite link
@@ -329,38 +336,70 @@ export default function App() {
     }
   }, [hydrated, handleJoinRoom]);
 
-  // Debounced auto-push when local project changes
+  // Same-browser 0ms BroadcastChannel instant sync across tabs
   useEffect(() => {
-    if (!hydrated || !roomSession || !roomSession.autoSync) return;
-    if (project.updatedAt === lastSyncedUpdatedAtRef.current) return;
-    if (skipNextPushRef.current) {
-      skipNextPushRef.current = false;
-      lastSyncedUpdatedAtRef.current = project.updatedAt;
+    if (!roomSession?.code || typeof BroadcastChannel === 'undefined') {
+      broadcastRef.current = null;
       return;
     }
+    const ch = new BroadcastChannel(`rogueforge_room_${roomSession.code}`);
+    broadcastRef.current = ch;
+    ch.onmessage = (ev: MessageEvent) => {
+      const msg = ev.data as { type?: string; clientId?: string; ops?: unknown[] };
+      if (!msg || msg.type !== 'ops' || msg.clientId === getClientId()) return;
+      if (!roomSessionRef.current?.autoSync || !Array.isArray(msg.ops)) return;
+      applyRemoteOps(msg.ops as Parameters<typeof applyRemoteOps>[0]);
+    };
+    return () => {
+      ch.close();
+      if (broadcastRef.current === ch) broadcastRef.current = null;
+    };
+  }, [roomSession?.code, applyRemoteOps]);
+
+  // Online-office style 350ms debounced incremental op-log push
+  useEffect(() => {
+    if (!hydrated || !roomSession?.code || !roomSession.autoSync) return;
+    if (pendingOps.length === 0) return;
 
     const timer = setTimeout(async () => {
+      if (pushingOpsRef.current) return;
+      const sess = roomSessionRef.current;
+      const batch = useCardStore.getState().pendingOps;
+      if (!sess || !sess.autoSync || batch.length === 0) return;
+
+      pushingOpsRef.current = true;
       try {
         setCloudSyncing(true);
-        const latestProject = useCardStore.getState().project;
-        const meta = await pushCloudRoom({
-          code: roomSession.code,
-          passcode: roomSession.passcode || undefined,
-          project: latestProject,
-          baseVersion: roomSession.version,
+        const res = await pushCloudOps({
+          code: sess.code,
+          passcode: sess.passcode || undefined,
+          ops: batch,
+          sinceSeq: sess.lastSeq ?? 0,
         });
-        if (meta.mergedProject) {
-          skipNextPushRef.current = true;
-          mergeProjectFromRemote(meta.mergedProject);
+        ackPendingOps(res.ackOpIds ?? batch.map((o) => o.opId));
+        try {
+          broadcastRef.current?.postMessage({
+            type: 'ops',
+            clientId: getClientId(),
+            ops: batch,
+          });
+        } catch {
+          // ignore
         }
-        lastSyncedUpdatedAtRef.current = useCardStore.getState().project.updatedAt;
+        if (res.ops && res.ops.length > 0) {
+          applyRemoteOps(res.ops);
+        }
         setCloudError(null);
-        persistSession({
-          ...roomSession,
-          version: meta.version,
-          updatedAt: meta.updatedAt,
-          onlineCount: meta.onlineCount ?? roomSession.onlineCount ?? 1,
-        });
+        const latestSess = roomSessionRef.current;
+        if (latestSess && latestSess.code === sess.code) {
+          persistSession({
+            ...latestSess,
+            version: Math.max(latestSess.version, res.version),
+            lastSeq: Math.max(latestSess.lastSeq ?? 0, res.latestSeq ?? 0),
+            updatedAt: res.updatedAt,
+            onlineCount: res.onlineCount ?? latestSess.onlineCount ?? 1,
+          });
+        }
       } catch (err) {
         setCloudError(
           err instanceof Error
@@ -370,67 +409,78 @@ export default function App() {
               : '自动同步异常'
         );
       } finally {
+        pushingOpsRef.current = false;
         setCloudSyncing(false);
       }
-    }, 1500);
+    }, 350);
 
     return () => clearTimeout(timer);
-  }, [hydrated, project.updatedAt, roomSession, persistSession, mergeProjectFromRemote]);
+  }, [hydrated, pendingOps, roomSession?.code, roomSession?.autoSync, ackPendingOps, applyRemoteOps, persistSession]);
 
   // Cleanly remove presence when closing tab
   useEffect(() => {
-    if (!roomSession) return;
+    if (!roomSession?.code) return;
+    const code = roomSession.code;
     const onBeforeUnload = () => {
-      leaveCloudRoomPresence(roomSession.code);
+      leaveCloudRoomPresence(code);
     };
     window.addEventListener('beforeunload', onBeforeUnload);
     return () => window.removeEventListener('beforeunload', onBeforeUnload);
-  }, [roomSession]);
+  }, [roomSession?.code]);
 
-  // Background poll for remote updates & online presence every 6 seconds
+  // Fast 2s delta op-log poll & focus catch-up (only fetches tiny unseen ops!)
   useEffect(() => {
-    if (!hydrated || !roomSession) return;
-    const interval = setInterval(async () => {
+    if (!hydrated || !roomSession?.code) return;
+
+    const pollDelta = async () => {
+      const sess = roomSessionRef.current;
+      if (!sess) return;
+      if (typeof document !== 'undefined' && document.hidden) return;
       try {
-        const meta = await fetchCloudRoomMeta(
-          roomSession.code,
-          roomSession.passcode || undefined
-        );
-        if (roomSession.autoSync && meta.version > roomSession.version) {
-          const full = await fetchCloudRoom(
-            roomSession.code,
-            roomSession.passcode || undefined
-          );
-          skipNextPushRef.current = true;
-          mergeProjectFromRemote(full.project);
-          lastSyncedUpdatedAtRef.current = useCardStore.getState().project.updatedAt;
-          persistSession({
-            ...roomSession,
-            version: full.version,
-            updatedAt: full.updatedAt,
-            onlineCount: full.onlineCount ?? meta.onlineCount ?? 1,
-          });
+        const res = await pullCloudOps({
+          code: sess.code,
+          passcode: sess.passcode || undefined,
+          sinceSeq: sess.lastSeq ?? 0,
+        });
+        if (sess.autoSync && res.ops && res.ops.length > 0) {
+          applyRemoteOps(res.ops);
           setCloudError(null);
-          showToast(
-            useCardStore.getState().lang === 'en'
-              ? `Synced collaborator update (v${full.version})`
-              : `已合并协作者更新 (v${full.version})`
-          );
-        } else if (
-          typeof meta.onlineCount === 'number' &&
-          meta.onlineCount !== roomSession.onlineCount
+        }
+        const nextSeq = Math.max(sess.lastSeq ?? 0, res.latestSeq ?? 0);
+        const nextVer = Math.max(sess.version, res.version);
+        const nextOnline = res.onlineCount ?? sess.onlineCount ?? 1;
+        if (
+          nextSeq !== (sess.lastSeq ?? 0) ||
+          nextVer !== sess.version ||
+          nextOnline !== sess.onlineCount
         ) {
           persistSession({
-            ...roomSession,
-            onlineCount: meta.onlineCount,
+            ...sess,
+            version: nextVer,
+            lastSeq: nextSeq,
+            updatedAt: res.updatedAt || sess.updatedAt,
+            onlineCount: nextOnline,
           });
         }
       } catch {
-        // silent background poll retry
+        // silent background retry
       }
-    }, 6000);
-    return () => clearInterval(interval);
-  }, [hydrated, roomSession, mergeProjectFromRemote, persistSession, showToast]);
+    };
+
+    const interval = setInterval(() => void pollDelta(), 2000);
+    const onFocusOrVisible = () => {
+      if (typeof document === 'undefined' || !document.hidden) {
+        void pollDelta();
+      }
+    };
+    window.addEventListener('focus', onFocusOrVisible);
+    document.addEventListener('visibilitychange', onFocusOrVisible);
+    return () => {
+      clearInterval(interval);
+      window.removeEventListener('focus', onFocusOrVisible);
+      document.removeEventListener('visibilitychange', onFocusOrVisible);
+    };
+  }, [hydrated, roomSession?.code, roomSession?.passcode, roomSession?.autoSync, applyRemoteOps, persistSession]);
 
   useEffect(() => {
     hydrate();
@@ -668,7 +718,6 @@ export default function App() {
     events: project.events.length,
     backpack: project.backpackItems.length,
     enemies: project.enemies.length,
-    relics: project.relics.length,
   };
 
   return (
@@ -964,7 +1013,6 @@ export default function App() {
         {activeModule === 'events' && <EventsWorkspace />}
         {activeModule === 'backpack' && <BackpackWorkspace />}
         {activeModule === 'enemies' && <EnemiesWorkspace />}
-        {activeModule === 'relics' && <RelicsWorkspace />}
       </main>
 
       <ConfigModal

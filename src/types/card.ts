@@ -170,7 +170,8 @@ export type BackpackItemCategory =
   | 'weapon'
   | 'equipment'
   | 'material'
-  | 'key';
+  | 'key'
+  | 'relic';
 
 export interface BackpackItem {
   id: string;
@@ -185,6 +186,10 @@ export interface BackpackItem {
   stackable: boolean;
   maxStack: number;
   price: number;
+  /** Optional trigger timing (especially for relics / passive gear) */
+  trigger?: string;
+  /** Optional relic tier / acquisition source */
+  relicTier?: RelicTier;
   tags: string[];
   artDataUrl?: string;
   createdAt: number;
@@ -258,7 +263,7 @@ export interface RelicItem {
 /* =========================================================
    Unified Project Data
    ========================================================= */
-export type StudioModule = 'cards' | 'events' | 'backpack' | 'enemies' | 'relics';
+export type StudioModule = 'cards' | 'events' | 'backpack' | 'enemies';
 
 export interface ProjectData {
   version: number;
@@ -436,4 +441,56 @@ export function countShapeCells(matrix: number[][]): number {
 
 export function shapeToAscii(matrix: number[][]): string {
   return matrix.map((r) => r.map((v) => (v ? '■' : '□')).join('')).join(' / ');
+}
+
+/**
+ * Migrate any legacy `project.relics` items into unified `project.backpackItems`
+ * (with `category: 'relic'`, 1×1 grid shape, RGB color & trigger metadata).
+ * Safe & idempotent when `project.relics` is already empty.
+ */
+export function migrateRelicsToBackpack(project: ProjectData): ProjectData {
+  if (!Array.isArray(project.relics) || project.relics.length === 0) {
+    return project;
+  }
+  const existingIds = new Set((project.backpackItems ?? []).map((i) => i.id));
+  const defaultRarityId = project.rarities?.[0]?.id ?? 'common';
+  const migrated: BackpackItem[] = [];
+  const tombstones = project.tombstones ?? {};
+
+  for (const r of project.relics) {
+    if (!r || !r.id) continue;
+    const delRelicAt = tombstones[`relic:${r.id}`] ?? 0;
+    const delBpAt = tombstones[`backpack:${r.id}`] ?? 0;
+    if (Math.max(delRelicAt, delBpAt) > (r.updatedAt ?? 0)) {
+      continue;
+    }
+    if (existingIds.has(r.id)) continue;
+    existingIds.add(r.id);
+    const tierRarityMatch = project.rarities?.find((rar) => rar.id === r.tier)?.id;
+    migrated.push({
+      id: r.id,
+      name: r.name,
+      category: 'relic',
+      rarityId: tierRarityMatch ?? defaultRarityId,
+      shape: [[1]],
+      color: r.rgb ? rgbToHex(r.rgb) : '#f59e0b',
+      effectText: r.effect ?? '',
+      description: r.flavor ?? '',
+      stackable: false,
+      maxStack: 1,
+      price: 0,
+      trigger: r.trigger ?? '常驻被动',
+      relicTier: r.tier ?? 'common',
+      tags: Array.isArray(r.tags) ? r.tags : [],
+      artDataUrl: r.artDataUrl,
+      createdAt: r.createdAt ?? Date.now(),
+      updatedAt: r.updatedAt ?? Date.now(),
+    });
+  }
+
+  return {
+    ...project,
+    backpackItems: [...(project.backpackItems ?? []), ...migrated],
+    relics: [],
+  };
 }

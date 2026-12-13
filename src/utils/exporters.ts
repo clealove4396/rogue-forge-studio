@@ -24,6 +24,7 @@ const BP_CAT_CN: Record<BackpackItemCategory, string> = {
   equipment: '装备',
   material: '素材',
   key: '关键道具',
+  relic: '遗物',
 };
 
 const ENEMY_TIER_CN: Record<EnemyTier, string> = {
@@ -209,17 +210,23 @@ export function exportProjectMarkdown(project: ProjectData, cards: CardItem[]) {
     }
   }
 
-  // Backpack Items
+  // Backpack Items (including Relics)
   const bpItems = project.backpackItems ?? [];
   if (bpItems.length > 0) {
     lines.push('');
-    lines.push('## 背包道具');
+    lines.push('## 物品与遗物');
     lines.push('');
-    lines.push('| 名称 | 分类 | 占格形状 | 格数 | 价格 | 效果 | 描述 |');
-    lines.push('| --- | --- | --- | :---: | :---: | --- | --- |');
+    lines.push('| 名称 | 分类 | 触发/品阶 | 占格形状 | 格数 | 价格 | 效果 | 描述 |');
+    lines.push('| --- | --- | --- | --- | :---: | :---: | --- | --- |');
     for (const item of bpItems) {
+      const triggerOrTier = [
+        item.relicTier ? RELIC_TIER_CN[item.relicTier] ?? item.relicTier : '',
+        item.trigger ?? '',
+      ]
+        .filter(Boolean)
+        .join(' / ');
       lines.push(
-        `| **${mdCell(item.name)}** | ${BP_CAT_CN[item.category] ?? item.category} | \`${shapeToAscii(item.shape)}\` | ${countShapeCells(item.shape)} | ${item.price} | ${mdCell(item.effectText)} | ${mdCell(item.description)} |`
+        `| **${mdCell(item.name)}** | ${BP_CAT_CN[item.category] ?? item.category} | ${mdCell(triggerOrTier || '-')} | \`${shapeToAscii(item.shape)}\` | ${countShapeCells(item.shape)} | ${item.price} | ${mdCell(item.effectText)} | ${mdCell(item.description)} |`
       );
     }
   }
@@ -453,13 +460,15 @@ export async function exportProjectExcel(project: ProjectData, cards: CardItem[]
     }
   }
 
-  // Backpack Items Sheet
+  // Backpack Items Sheet (including Relics)
   const bpItems = project.backpackItems ?? [];
   if (bpItems.length > 0) {
-    const bpSheet = workbook.addWorksheet('背包道具');
+    const bpSheet = workbook.addWorksheet('物品与遗物');
     bpSheet.columns = [
       { header: '名称', key: 'name', width: 18 },
       { header: '分类', key: 'category', width: 12 },
+      { header: '遗物来源', key: 'relicTier', width: 12 },
+      { header: '触发时机', key: 'trigger', width: 16 },
       { header: '占格形状', key: 'shape', width: 20 },
       { header: '占格数', key: 'cells', width: 10 },
       { header: '价格', key: 'price', width: 10 },
@@ -473,6 +482,8 @@ export async function exportProjectExcel(project: ProjectData, cards: CardItem[]
       bpSheet.addRow({
         name: item.name,
         category: BP_CAT_CN[item.category] ?? item.category,
+        relicTier: item.relicTier ? RELIC_TIER_CN[item.relicTier] ?? item.relicTier : '',
+        trigger: item.trigger ?? '',
         shape: shapeToAscii(item.shape),
         cells: countShapeCells(item.shape),
         price: item.price,

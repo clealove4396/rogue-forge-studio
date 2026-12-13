@@ -1,4 +1,5 @@
 import { ProjectData } from '../types/card';
+import type { SyncOp } from './syncOps';
 
 /** Live Cloudflare Workers API endpoint (works from both hosted URL and local file:// HTML!) */
 export const DEFAULT_CLOUD_API_BASE =
@@ -42,6 +43,7 @@ export function getClientId(): string {
 export interface RoomMeta {
   code: string;
   version: number;
+  latestSeq?: number;
   updatedAt: number;
   hasPasscode: boolean;
   onlineCount?: number;
@@ -50,6 +52,16 @@ export interface RoomMeta {
 
 export interface RoomFullResponse extends RoomMeta {
   project: ProjectData;
+}
+
+export interface RoomOpsResponse {
+  code: string;
+  version: number;
+  updatedAt: number;
+  onlineCount?: number;
+  latestSeq: number;
+  ackOpIds?: string[];
+  ops: SyncOp[];
 }
 
 export async function createCloudRoom(params: {
@@ -161,4 +173,59 @@ export function leaveCloudRoomPresence(code: string) {
     // fallback
   }
   void fetch(url, { method: 'DELETE', keepalive: true }).catch(() => {});
+}
+
+export async function pushCloudOps(params: {
+  code: string;
+  passcode?: string;
+  ops: SyncOp[];
+  sinceSeq: number;
+}): Promise<RoomOpsResponse> {
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+    'X-Client-Id': getClientId(),
+  };
+  if (params.passcode) headers['X-Room-Passcode'] = params.passcode;
+
+  const res = await fetch(
+    `${getCloudApiBase()}/api/rooms/${encodeURIComponent(
+      params.code.trim().toUpperCase()
+    )}/ops`,
+    {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        ops: params.ops,
+        sinceSeq: params.sinceSeq,
+      }),
+    }
+  );
+  const data = await res.json();
+  if (!res.ok) {
+    throw new Error(data.error || `增量推送失败 (${res.status})`);
+  }
+  return data as RoomOpsResponse;
+}
+
+export async function pullCloudOps(params: {
+  code: string;
+  passcode?: string;
+  sinceSeq: number;
+}): Promise<RoomOpsResponse> {
+  const headers: Record<string, string> = {
+    'X-Client-Id': getClientId(),
+  };
+  if (params.passcode) headers['X-Room-Passcode'] = params.passcode;
+
+  const res = await fetch(
+    `${getCloudApiBase()}/api/rooms/${encodeURIComponent(
+      params.code.trim().toUpperCase()
+    )}/ops?since=${Math.max(0, Math.floor(params.sinceSeq || 0))}`,
+    { headers }
+  );
+  const data = await res.json();
+  if (!res.ok) {
+    throw new Error(data.error || `增量拉取失败 (${res.status})`);
+  }
+  return data as RoomOpsResponse;
 }

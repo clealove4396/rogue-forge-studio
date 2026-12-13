@@ -435,8 +435,8 @@ export const WelcomeGuideModal: React.FC<WelcomeGuideModalProps> = ({
               <div className="px-1 space-y-1 text-xs leading-relaxed opacity-80">
                 <p>
                   {t(
-                    '点击任意卡牌即可编辑词段、数值与手绘插图；切换顶部「事件 / 背包 / 敌人 / 遗物」管理完整肉鸽内容。',
-                    'Click any card to edit segments, stats & hand-drawn art; switch top tabs for Events, Bag, Enemies & Relics.'
+                    '点击任意卡牌即可编辑词段、数值与手绘插图；切换顶部「事件 / 物品 / 敌人」管理完整肉鸽内容（遗物已并入物品，支持画格子）。',
+                    'Click any card to edit segments, stats & hand-drawn art; switch top tabs for Events, Items (incl. Relics with grid shape) & Enemies.'
                   )}
                 </p>
                 <p className="text-[11px] opacity-70">

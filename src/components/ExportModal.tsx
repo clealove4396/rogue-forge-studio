@@ -130,7 +130,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                   <div>
                     <div className="text-xs font-bold">Markdown (.md)</div>
                     <div className="text-[11px] opacity-65 mt-0.5">
-                      总览表格 + 事件连线 / 背包 / 敌人 / 遗物
+                      总览表格 + 事件连线 / 物品(含遗物) / 敌人
                     </div>
                   </div>
                 </button>
@@ -148,7 +148,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                   <div>
                     <div className="text-xs font-bold">Excel 表格 (.xlsx)</div>
                     <div className="text-[11px] opacity-65 mt-0.5">
-                      6 个工作表 + 品质 RGB 上色 + 事件节点流向
+                      分模块工作表 + 品质 RGB 上色 + 事件节点流向
                     </div>
                   </div>
                 </button>
@@ -164,7 +164,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                   <div>
                     <div className="text-xs font-bold">RogueForge 完整工程 JSON</div>
                     <div className="text-[11px] opacity-65 mt-0.5">
-                      含卡牌、事件、背包道具、敌人、遗物与排版
+                      含卡牌、事件、物品(含遗物)、敌人与排版
                     </div>
                   </div>
                 </button>

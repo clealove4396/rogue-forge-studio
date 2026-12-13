@@ -13,6 +13,7 @@ import { useCardStore } from '../store/useCardStore';
 import {
   BackpackItemCategory,
   countShapeCells,
+  RelicTier,
   rgbToCss,
   rotateShapeMatrix,
   trimShapeMatrix,
@@ -31,7 +32,30 @@ const CATEGORY_LABELS: Record<BackpackItemCategory, string> = {
   equipment: '装备',
   material: '素材',
   key: '关键道具',
+  relic: '遗物',
 };
+
+const RELIC_TIER_LABELS: Record<RelicTier, string> = {
+  starter: '初始',
+  common: '普通',
+  uncommon: '罕见',
+  rare: '稀有',
+  boss: '首领',
+  event: '事件',
+  shop: '商店',
+};
+
+const TRIGGER_PRESETS = [
+  '常驻被动',
+  '拾取时',
+  '战斗开始',
+  '回合开始',
+  '回合结束',
+  '打出卡牌时',
+  '受到伤害时',
+  '击杀敌人时',
+  '战斗结束',
+];
 
 const SHAPE_PRESETS: Array<{ label: string; matrix: number[][] }> = [
   { label: '1×1', matrix: [[1]] },
@@ -131,7 +155,7 @@ export const BackpackWorkspace: React.FC = () => {
           <input
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="搜索背包道具..."
+            placeholder="搜索物品 / 遗物..."
             className="liquid-input w-full pl-8 pr-3 py-1 text-xs rounded-full"
           />
         </div>
@@ -158,7 +182,17 @@ export const BackpackWorkspace: React.FC = () => {
           ))}
         </div>
 
-        <div className="ml-auto">
+        <div className="ml-auto flex items-center gap-1.5">
+          <GlassButton
+            size="xs"
+            onClick={() => {
+              const id = addBackpackItem('relic');
+              setSelectedId(id);
+            }}
+          >
+            <Plus className="w-3.5 h-3.5 text-amber-400" />
+            新建遗物
+          </GlassButton>
           <GlassButton
             size="xs"
             variant="primary"
@@ -168,7 +202,7 @@ export const BackpackWorkspace: React.FC = () => {
             }}
           >
             <Plus className="w-3.5 h-3.5" />
-            新建道具
+            新建物品
           </GlassButton>
         </div>
       </div>
@@ -201,7 +235,7 @@ export const BackpackWorkspace: React.FC = () => {
                     }}
                     className={`liquid-glass rounded-3xl p-4 cursor-pointer flex flex-col gap-3 transition-all ${
                       isSelected ? 'ring-2 ring-[var(--cf-accent-1)]' : ''
-                    }`}
+                    } ${item.category === 'relic' ? 'border-amber-400/35' : ''}`}
                   >
                     <div className="flex items-start justify-between gap-2">
                       <div className="min-w-0">
@@ -213,9 +247,19 @@ export const BackpackWorkspace: React.FC = () => {
                           <h3 className="text-sm font-bold truncate">
                             {item.name}
                           </h3>
+                          {item.category === 'relic' && (
+                            <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-400/30 shrink-0 font-medium">
+                              遗物{item.relicTier ? ` · ${RELIC_TIER_LABELS[item.relicTier] ?? item.relicTier}` : ''}
+                            </span>
+                          )}
                         </div>
-                        <div className="text-[11px] opacity-60 mt-0.5">
-                          {CATEGORY_LABELS[item.category]} · {rar?.name ?? '-'} · {item.price} 金币
+                        <div className="text-[11px] opacity-60 mt-0.5 flex flex-wrap items-center gap-1">
+                          <span>{CATEGORY_LABELS[item.category]} · {rar?.name ?? '-'} · {item.price} 金币</span>
+                          {item.trigger && (
+                            <span className="px-1.5 py-0 rounded-full bg-white/10 text-[10px]">
+                              {item.trigger}
+                            </span>
+                          )}
                         </div>
                       </div>
                       <span className="text-[10px] px-2 py-0.5 rounded-full bg-white/10 shrink-0">
@@ -441,12 +485,15 @@ export const BackpackWorkspace: React.FC = () => {
                   {/* Metadata */}
                   <div className="grid grid-cols-2 gap-2.5">
                     <div className="space-y-1">
-                      <label className="text-[11px] opacity-60">道具分类</label>
+                      <label className="text-[11px] opacity-60">物品分类</label>
                       <select
                         value={selected.category}
                         onChange={(e) =>
                           updateBackpackItem(selected.id, {
                             category: e.target.value as BackpackItemCategory,
+                            ...(e.target.value === 'relic' && !selected.relicTier
+                              ? { relicTier: 'common', trigger: selected.trigger || '常驻被动' }
+                              : {}),
                           })
                         }
                         className="liquid-input w-full px-2.5 py-1.5 text-xs rounded-xl cursor-pointer"
@@ -477,6 +524,62 @@ export const BackpackWorkspace: React.FC = () => {
                           </option>
                         ))}
                       </select>
+                    </div>
+                  </div>
+
+                  {selected.category === 'relic' && (
+                    <div className="space-y-1">
+                      <label className="text-[11px] opacity-60">遗物来源 / 品阶</label>
+                      <div className="flex flex-wrap gap-1">
+                        {(Object.keys(RELIC_TIER_LABELS) as RelicTier[]).map((t) => (
+                          <button
+                            key={t}
+                            onClick={() =>
+                              updateBackpackItem(selected.id, { relicTier: t })
+                            }
+                            className={`px-2.5 py-1 text-[11px] rounded-full cursor-pointer transition-colors ${
+                              selected.relicTier === t
+                                ? 'liquid-active-chip font-semibold'
+                                : 'bg-white/8 hover:bg-white/15 opacity-75'
+                            }`}
+                          >
+                            {RELIC_TIER_LABELS[t]}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  <div className="space-y-1.5">
+                    <label className="text-[11px] opacity-60">
+                      触发时机（遗物 / 被动生效条件，可选）
+                    </label>
+                    <input
+                      value={selected.trigger ?? ''}
+                      onChange={(e) =>
+                        updateBackpackItem(selected.id, {
+                          trigger: e.target.value,
+                        })
+                      }
+                      placeholder="例如：常驻被动 / 战斗开始 / 拾取时..."
+                      className="liquid-input w-full px-3 py-1.5 text-xs rounded-xl"
+                    />
+                    <div className="flex flex-wrap gap-1">
+                      {TRIGGER_PRESETS.map((preset) => (
+                        <button
+                          key={preset}
+                          onClick={() =>
+                            updateBackpackItem(selected.id, { trigger: preset })
+                          }
+                          className={`px-2 py-0.5 text-[10px] rounded-full cursor-pointer transition-colors ${
+                            selected.trigger === preset
+                              ? 'liquid-active-chip font-medium'
+                              : 'bg-white/8 hover:bg-white/15 opacity-75'
+                          }`}
+                        >
+                          {preset}
+                        </button>
+                      ))}
                     </div>
                   </div>
 
@@ -525,7 +628,7 @@ export const BackpackWorkspace: React.FC = () => {
                   </div>
 
                   <div className="space-y-1">
-                    <label className="text-[11px] opacity-60">实际道具效果</label>
+                    <label className="text-[11px] opacity-60">实际效果</label>
                     <textarea
                       rows={3}
                       value={selected.effectText}
@@ -534,13 +637,13 @@ export const BackpackWorkspace: React.FC = () => {
                           effectText: e.target.value,
                         })
                       }
-                      placeholder="描述主动使用效果、被动光环或相邻格加成..."
+                      placeholder="描述主动使用效果、遗物被动光环或相邻格加成..."
                       className="liquid-input w-full px-3 py-2 text-xs rounded-xl resize-y"
                     />
                   </div>
 
                   <div className="space-y-1">
-                    <label className="text-[11px] opacity-60">背景描述</label>
+                    <label className="text-[11px] opacity-60">背景 / 风味文案</label>
                     <textarea
                       rows={2}
                       value={selected.description}
@@ -549,7 +652,7 @@ export const BackpackWorkspace: React.FC = () => {
                           description: e.target.value,
                         })
                       }
-                      placeholder="道具外观或风味描述..."
+                      placeholder="物品或遗物外观与背景故事..."
                       className="liquid-input w-full px-3 py-2 text-xs rounded-xl resize-y"
                     />
                   </div>

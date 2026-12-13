@@ -19,6 +19,7 @@ export interface ActiveRoomSession {
   code: string;
   passcode: string;
   version: number;
+  lastSeq?: number;
   updatedAt: number;
   autoSync: boolean;
   onlineCount?: number;
@@ -176,6 +177,12 @@ export const CloudRoomModal: React.FC<CloudRoomModalProps> = ({
                     {copiedMsg && (
                       <div className="text-[11px] text-emerald-400">{copiedMsg}</div>
                     )}
+                    <div className="text-[11px] opacity-55">
+                      {t(
+                        `已启用在线编辑增量同步（op-log #${session.lastSeq ?? 0}）· 删除/编辑毫秒级队列合批同步`,
+                        `Live incremental op-log sync enabled (#${session.lastSeq ?? 0}) · Instant edits & deletes`
+                      )}
+                    </div>
                   </div>
 
                   <div className="flex items-center justify-between text-xs px-1">
