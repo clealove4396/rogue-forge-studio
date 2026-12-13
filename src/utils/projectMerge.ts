@@ -84,7 +84,9 @@ function mergeByIdAndName<T extends { id: string }>(
 
 function mergeEntityArray<T extends { id: string; updatedAt?: number }>(
   baseList: T[],
-  incomingList: T[] | undefined
+  incomingList: T[] | undefined,
+  tombstones?: Record<string, number>,
+  prefix?: string
 ): T[] {
   const result = [...baseList];
   const indexById = new Map<string, number>();
@@ -97,7 +99,6 @@ function mergeEntityArray<T extends { id: string; updatedAt?: number }>(
     const existingIdx = indexById.get(inc.id);
     if (existingIdx !== undefined) {
       const cur = result[existingIdx];
-      // Monotonic timestamp guard: never overwrite with older data
       if ((inc.updatedAt ?? 0) > (cur.updatedAt ?? 0)) {
         result[existingIdx] = inc;
       }
@@ -106,20 +107,43 @@ function mergeEntityArray<T extends { id: string; updatedAt?: number }>(
       result.push(inc);
     }
   }
+
+  if (tombstones && prefix) {
+    return result.filter((item) => {
+      const delAt = tombstones[`${prefix}${item.id}`] ?? 0;
+      return !(delAt > (item.updatedAt ?? 0));
+    });
+  }
   return result;
 }
 
 /**
- * Strictly non-destructive, additive/monotonic project merge.
- * Never deletes any card, event, backpack item, enemy, relic, keyword, form, job, type, or rarity.
- * Only manual user delete actions remove items.
+ * CRDT LWW-Tombstone + Additive Deduplicated Project Merge:
+ * - When `respectTombstones` is true (cloud sync):
+ *   Never drops items due to missing array entries (stale/empty tabs never delete!),
+ *   while honoring explicit manual-delete tombstones (`delAt > updatedAt`).
+ * - When `respectTombstones` is false (JSON import):
+ *   Pure additive union with duplicate detection; ignores remote tombstones and
+ *   resurrects any re-imported card IDs.
  */
 export function mergeProjectsNonDestructive(
   base: ProjectData,
   incoming: ProjectData,
-  options?: { dedupeByContent?: boolean }
+  options?: { dedupeByContent?: boolean; respectTombstones?: boolean }
 ): { merged: ProjectData; stats: MergeStats } {
   const dedupeByContent = options?.dedupeByContent ?? false;
+  const respectTombstones = options?.respectTombstones ?? true;
+
+  const mergedTombstones: Record<string, number> = {
+    ...(base.tombstones ?? {}),
+  };
+  if (respectTombstones && incoming.tombstones) {
+    for (const [k, ts] of Object.entries(incoming.tombstones)) {
+      if (typeof ts === 'number' && ts > (mergedTombstones[k] ?? 0)) {
+        mergedTombstones[k] = ts;
+      }
+    }
+  }
 
   const { merged: classes, idRemap: classIdMap } = mergeByIdAndName<ClassDef>(
     base.classes ?? [],
@@ -163,7 +187,6 @@ export function mergeProjectsNonDestructive(
     if (clean) jobsSet.add(clean);
   }
 
-  // Merge cards non-destructively with optional duplicate check (for imports)
   const mergedCards: CardItem[] = [...(base.cards ?? [])];
   const cardIdxById = new Map<string, number>();
   const cardSignatures = new Set<string>();
@@ -206,6 +229,9 @@ export function mergeProjectsNonDestructive(
       } else if (dedupeByContent) {
         skippedDuplicateCards++;
       }
+      if (!respectTombstones) {
+        delete mergedTombstones[`card:${remapped.id}`];
+      }
       continue;
     }
 
@@ -214,11 +240,55 @@ export function mergeProjectsNonDestructive(
       continue;
     }
 
+    if (respectTombstones) {
+      const delAt = mergedTombstones[`card:${remapped.id}`] ?? 0;
+      if (delAt > (remapped.updatedAt ?? 0)) {
+        continue;
+      }
+    } else {
+      delete mergedTombstones[`card:${remapped.id}`];
+    }
+
     cardIdxById.set(remapped.id, mergedCards.length);
     cardSignatures.add(sig);
     mergedCards.push(remapped);
     addedCards++;
   }
+
+  // Apply card tombstones across mergedCards (if local card wasn't modified after remote delete)
+  const finalCards = respectTombstones
+    ? mergedCards.filter((c) => {
+        const delAt = mergedTombstones[`card:${c.id}`] ?? 0;
+        return !(delAt > (c.updatedAt ?? 0));
+      })
+    : mergedCards;
+
+  // Apply job tombstones (unless re-importing JSON which clears deleted job tombstone if job appears)
+  if (!respectTombstones) {
+    for (const j of jobsSet) {
+      delete mergedTombstones[`job:${j}`];
+    }
+  }
+  const finalJobs = Array.from(jobsSet).filter(
+    (j) => !(respectTombstones && (mergedTombstones[`job:${j}`] ?? 0) > 0)
+  );
+
+  // Clean deleted job string off cards if job was deleted
+  const deletedJobSet = new Set(
+    respectTombstones
+      ? Object.entries(mergedTombstones)
+          .filter(([k, v]) => k.startsWith('job:') && v > 0)
+          .map(([k]) => k.slice(4))
+      : []
+  );
+  const sanitizedCards =
+    deletedJobSet.size > 0
+      ? finalCards.map((c) =>
+          c.job && deletedJobSet.has(c.job.trim())
+            ? { ...c, job: undefined }
+            : c
+        )
+      : finalCards;
 
   const baseNameClean = (base.projectName ?? '').trim();
   const incNameClean = (incoming.projectName ?? '').trim();
@@ -227,22 +297,45 @@ export function mergeProjectsNonDestructive(
       ? base.projectName
       : incNameClean || base.projectName || '未命名项目';
 
+  const activeTombstones = respectTombstones ? mergedTombstones : undefined;
+
   const merged: ProjectData = {
     version: 2,
     projectName,
     forms: Array.from(formsSet),
-    jobs: Array.from(jobsSet),
+    jobs: finalJobs,
     classes,
     rarities,
     keywords,
     effectTemplates,
     customFieldDefs,
     layout: base.layout ?? incoming.layout,
-    cards: mergedCards,
-    events: mergeEntityArray(base.events ?? [], incoming.events),
-    backpackItems: mergeEntityArray(base.backpackItems ?? [], incoming.backpackItems),
-    enemies: mergeEntityArray(base.enemies ?? [], incoming.enemies),
-    relics: mergeEntityArray(base.relics ?? [], incoming.relics),
+    cards: sanitizedCards,
+    events: mergeEntityArray(
+      base.events ?? [],
+      incoming.events,
+      activeTombstones,
+      'event:'
+    ),
+    backpackItems: mergeEntityArray(
+      base.backpackItems ?? [],
+      incoming.backpackItems,
+      activeTombstones,
+      'backpack:'
+    ),
+    enemies: mergeEntityArray(
+      base.enemies ?? [],
+      incoming.enemies,
+      activeTombstones,
+      'enemy:'
+    ),
+    relics: mergeEntityArray(
+      base.relics ?? [],
+      incoming.relics,
+      activeTombstones,
+      'relic:'
+    ),
+    tombstones: mergedTombstones,
     updatedAt: Math.max(base.updatedAt || 0, incoming.updatedAt || 0, Date.now()),
   };
 

@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import {
   createInitialProject,
+  DEFAULT_CLASSES,
   DEFAULT_JOBS,
   DEFAULT_LAYOUT,
 } from '../data/defaults';
@@ -414,6 +415,20 @@ export const useCardStore = create<CardForgeState>((set, get) => {
       const saved = await loadProjectFromDB();
       if (saved && saved.cards) {
         const mergedLayout = { ...structuredClone(DEFAULT_LAYOUT), ...saved.layout };
+        const tombstones = { ...(saved.tombstones ?? {}) };
+        const baseClasses = Array.isArray(saved.classes) && saved.classes.length
+          ? [...saved.classes]
+          : [...DEFAULT_CLASSES];
+        const hasStandardTypes = baseClasses.some(
+          (c) => c.name === '攻击' || c.name === '技能'
+        );
+        if (hasStandardTypes) {
+          for (const def of DEFAULT_CLASSES) {
+            if (!baseClasses.some((c) => c.name === def.name)) {
+              baseClasses.push(def);
+            }
+          }
+        }
         const jobSet = new Set<string>(
           Array.isArray(saved.jobs) && saved.jobs.length
             ? saved.jobs
@@ -423,12 +438,17 @@ export const useCardStore = create<CardForgeState>((set, get) => {
           const j = (c.job ?? '').trim();
           if (j) jobSet.add(j);
         }
+        const mergedJobs = Array.from(jobSet).filter(
+          (j) => !(tombstones[`job:${j}`] > 0)
+        );
         const mergedProject: ProjectData = {
           ...createInitialProject(),
           ...saved,
           version: 2,
           forms: saved.forms?.length ? saved.forms : ['标准', '强化'],
-          jobs: Array.from(jobSet),
+          jobs: mergedJobs,
+          classes: baseClasses,
+          tombstones,
           layout: mergedLayout,
           customFieldDefs: saved.customFieldDefs ?? [],
           events: Array.isArray(saved.events) ? saved.events : [],
@@ -534,6 +554,7 @@ export const useCardStore = create<CardForgeState>((set, get) => {
         const converted = convertLegacyToProject(raw, current);
         const { merged, stats } = mergeProjectsNonDestructive(current, converted, {
           dedupeByContent: true,
+          respectTombstones: false,
         });
         mutateProject(() => merged);
         set({
@@ -576,6 +597,7 @@ export const useCardStore = create<CardForgeState>((set, get) => {
       };
       const { merged, stats } = mergeProjectsNonDestructive(current, normalized, {
         dedupeByContent: true,
+        respectTombstones: false,
       });
       mutateProject(() => merged);
       set({
@@ -617,6 +639,7 @@ export const useCardStore = create<CardForgeState>((set, get) => {
       };
       const { merged } = mergeProjectsNonDestructive(current, normalizedRemote, {
         dedupeByContent: false,
+        respectTombstones: true,
       });
       set((s) => ({
         project: merged,
@@ -755,9 +778,11 @@ export const useCardStore = create<CardForgeState>((set, get) => {
     },
 
     deleteCard: (id) => {
+      const now = Date.now();
       mutateProject((p) => ({
         ...p,
         cards: p.cards.filter((c) => c.id !== id),
+        tombstones: { ...(p.tombstones ?? {}), [`card:${id}`]: now },
       }));
       const remaining = get().project.cards;
       if (get().selectedCardId === id) {
@@ -766,20 +791,12 @@ export const useCardStore = create<CardForgeState>((set, get) => {
     },
 
     updateCard: (id, patch) => {
-      mutateProject((p) => {
-        const cleanJob = typeof patch.job === 'string' ? patch.job.trim() : '';
-        const nextJobs =
-          cleanJob && !(p.jobs ?? []).includes(cleanJob)
-            ? [...(p.jobs ?? []), cleanJob]
-            : p.jobs;
-        return {
-          ...p,
-          jobs: nextJobs,
-          cards: p.cards.map((c) =>
-            c.id === id ? { ...c, ...patch, updatedAt: Date.now() } : c
-          ),
-        };
-      });
+      mutateProject((p) => ({
+        ...p,
+        cards: p.cards.map((c) =>
+          c.id === id ? { ...c, ...patch, updatedAt: Date.now() } : c
+        ),
+      }));
     },
 
     appendEffectSegment: (cardId, template) => {
@@ -961,17 +978,28 @@ export const useCardStore = create<CardForgeState>((set, get) => {
     addJob: (name) => {
       const clean = name.trim();
       if (!clean) return;
-      mutateProject((p) => ({
-        ...p,
-        jobs: (p.jobs ?? []).includes(clean) ? p.jobs : [...(p.jobs ?? []), clean],
-      }));
+      mutateProject((p) => {
+        const nextTombs = { ...(p.tombstones ?? {}) };
+        delete nextTombs[`job:${clean}`];
+        return {
+          ...p,
+          jobs: (p.jobs ?? []).includes(clean) ? p.jobs : [...(p.jobs ?? []), clean],
+          tombstones: nextTombs,
+        };
+      });
     },
 
-    deleteJob: (name) =>
+    deleteJob: (name) => {
+      const now = Date.now();
       mutateProject((p) => ({
         ...p,
         jobs: (p.jobs ?? []).filter((j) => j !== name),
-      })),
+        cards: p.cards.map((c) =>
+          c.job && c.job.trim() === name ? { ...c, job: undefined, updatedAt: now } : c
+        ),
+        tombstones: { ...(p.tombstones ?? {}), [`job:${name}`]: now },
+      }));
+    },
 
     setActiveVariant: (cardId, index) => {
       set((state) => {
@@ -1528,6 +1556,7 @@ export const useCardStore = create<CardForgeState>((set, get) => {
       mutateProject((p) => ({
         ...p,
         events: p.events.filter((e) => e.id !== id),
+        tombstones: { ...(p.tombstones ?? {}), [`event:${id}`]: Date.now() },
       })),
 
     addEventStage: (eventId, pos) => {
@@ -1853,6 +1882,7 @@ export const useCardStore = create<CardForgeState>((set, get) => {
       mutateProject((p) => ({
         ...p,
         backpackItems: p.backpackItems.filter((i) => i.id !== id),
+        tombstones: { ...(p.tombstones ?? {}), [`backpack:${id}`]: Date.now() },
       })),
 
     /* ================= Module 4: Enemies ================= */
@@ -1923,6 +1953,7 @@ export const useCardStore = create<CardForgeState>((set, get) => {
             ),
           })),
         })),
+        tombstones: { ...(p.tombstones ?? {}), [`enemy:${id}`]: Date.now() },
       })),
 
     addEnemyIntent: (enemyId) =>
@@ -2027,6 +2058,7 @@ export const useCardStore = create<CardForgeState>((set, get) => {
       mutateProject((p) => ({
         ...p,
         relics: p.relics.filter((r) => r.id !== id),
+        tombstones: { ...(p.tombstones ?? {}), [`relic:${id}`]: Date.now() },
       })),
   };
 });

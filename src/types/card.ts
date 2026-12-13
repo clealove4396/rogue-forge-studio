@@ -276,6 +276,7 @@ export interface ProjectData {
   effectTemplates: EffectTemplate[];
   customFieldDefs: CustomFieldDef[];
   layout: CardLayoutMap;
+  tombstones?: Record<string, number>;
   updatedAt: number;
 }
 

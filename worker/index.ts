@@ -73,7 +73,9 @@ async function hashPasscode(passcode: string): Promise<string> {
 function mergeByIdServer<T extends { id?: string; updatedAt?: number }>(
   baseList: T[],
   incList: T[],
-  useTimestamp: boolean
+  useTimestamp: boolean,
+  tombstones?: Record<string, number>,
+  prefix?: string
 ): T[] {
   const out = [...(Array.isArray(baseList) ? baseList : [])];
   const byId = new Map<string, number>();
@@ -92,6 +94,13 @@ function mergeByIdServer<T extends { id?: string; updatedAt?: number }>(
       out.push(inc);
     }
   }
+  if (tombstones && prefix) {
+    return out.filter((item) => {
+      if (!item || !item.id) return false;
+      const delAt = tombstones[`${prefix}${item.id}`] ?? 0;
+      return !(delAt > (item.updatedAt ?? 0));
+    });
+  }
   return out;
 }
 
@@ -107,6 +116,22 @@ function mergeStringUnion(a: unknown, b: unknown): string[] {
   return Array.from(set);
 }
 
+function mergeTombstonesServer(
+  a: unknown,
+  b: unknown
+): Record<string, number> {
+  const out: Record<string, number> = {};
+  for (const src of [a, b]) {
+    if (!src || typeof src !== 'object') continue;
+    for (const [k, v] of Object.entries(src as Record<string, unknown>)) {
+      if (typeof v === 'number' && v > (out[k] ?? 0)) {
+        out[k] = v;
+      }
+    }
+  }
+  return out;
+}
+
 function mergeProjectsNonDestructiveServer(
   stored: Record<string, unknown>,
   incoming: Record<string, unknown>
@@ -116,6 +141,33 @@ function mergeProjectsNonDestructiveServer(
   const projectName =
     baseName && baseName !== '未命名项目' ? stored.projectName : incName || stored.projectName;
 
+  const tombstones = mergeTombstonesServer(stored.tombstones, incoming.tombstones);
+  const deletedJobSet = new Set(
+    Object.entries(tombstones)
+      .filter(([k, v]) => k.startsWith('job:') && v > 0)
+      .map(([k]) => k.slice(4))
+  );
+
+  const mergedJobs = mergeStringUnion(stored.jobs, incoming.jobs).filter(
+    (j) => !deletedJobSet.has(j)
+  );
+
+  const rawCards = mergeByIdServer(
+    (stored.cards as Array<{ id?: string; updatedAt?: number; job?: string }>) ?? [],
+    (incoming.cards as Array<{ id?: string; updatedAt?: number; job?: string }>) ?? [],
+    true,
+    tombstones,
+    'card:'
+  );
+  const cards =
+    deletedJobSet.size > 0
+      ? rawCards.map((c) =>
+          c.job && deletedJobSet.has(c.job.trim())
+            ? { ...c, job: undefined }
+            : c
+        )
+      : rawCards;
+
   return {
     ...stored,
     ...incoming,
@@ -123,7 +175,8 @@ function mergeProjectsNonDestructiveServer(
     projectName,
     layout: stored.layout ?? incoming.layout,
     forms: mergeStringUnion(stored.forms, incoming.forms),
-    jobs: mergeStringUnion(stored.jobs, incoming.jobs),
+    jobs: mergedJobs,
+    tombstones,
     classes: mergeByIdServer(
       (stored.classes as Array<{ id?: string }>) ?? [],
       (incoming.classes as Array<{ id?: string }>) ?? [],
@@ -149,30 +202,34 @@ function mergeProjectsNonDestructiveServer(
       (incoming.customFieldDefs as Array<{ id?: string }>) ?? [],
       false
     ),
-    cards: mergeByIdServer(
-      (stored.cards as Array<{ id?: string; updatedAt?: number }>) ?? [],
-      (incoming.cards as Array<{ id?: string; updatedAt?: number }>) ?? [],
-      true
-    ),
+    cards,
     events: mergeByIdServer(
       (stored.events as Array<{ id?: string; updatedAt?: number }>) ?? [],
       (incoming.events as Array<{ id?: string; updatedAt?: number }>) ?? [],
-      true
+      true,
+      tombstones,
+      'event:'
     ),
     backpackItems: mergeByIdServer(
       (stored.backpackItems as Array<{ id?: string; updatedAt?: number }>) ?? [],
       (incoming.backpackItems as Array<{ id?: string; updatedAt?: number }>) ?? [],
-      true
+      true,
+      tombstones,
+      'backpack:'
     ),
     enemies: mergeByIdServer(
       (stored.enemies as Array<{ id?: string; updatedAt?: number }>) ?? [],
       (incoming.enemies as Array<{ id?: string; updatedAt?: number }>) ?? [],
-      true
+      true,
+      tombstones,
+      'enemy:'
     ),
     relics: mergeByIdServer(
       (stored.relics as Array<{ id?: string; updatedAt?: number }>) ?? [],
       (incoming.relics as Array<{ id?: string; updatedAt?: number }>) ?? [],
-      true
+      true,
+      tombstones,
+      'relic:'
     ),
     updatedAt: Math.max(
       Number(stored.updatedAt) || 0,

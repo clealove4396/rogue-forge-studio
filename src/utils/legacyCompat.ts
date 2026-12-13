@@ -143,7 +143,7 @@ export function convertLegacyToProject(
     classByName.set(clean, { id, name: clean, ...preset });
     return id;
   };
-  ['攻击', '技能', '能力'].forEach(ensureClass);
+  ['攻击', '技能', '能力', '行为', '状态', '诅咒'].forEach(ensureClass);
 
   const jobSet = new Set<string>(
     Array.isArray(legacy.jobs)

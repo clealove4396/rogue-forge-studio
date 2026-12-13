@@ -53,6 +53,7 @@ export const CardEditorPanel: React.FC<CardEditorPanelProps> = ({
     removeSegment,
     addTagToCard,
     removeTagFromCard,
+    addJob,
     setActiveVariant,
     addVariantToCard,
     removeVariantFromCard,
@@ -269,6 +270,16 @@ export const CardEditorPanel: React.FC<CardEditorPanelProps> = ({
                 value={card.job ?? ''}
                 list={`jobs-dl-${card.id}`}
                 onChange={(e) => updateCard(card.id, { job: e.target.value })}
+                onBlur={(e) => {
+                  const v = e.target.value.trim();
+                  if (v) addJob(v);
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
+                    const v = e.currentTarget.value.trim();
+                    if (v) addJob(v);
+                  }
+                }}
                 placeholder={t('如：通用/骑士', 'e.g. Universal')}
                 className="liquid-input w-full px-2 py-1.5 text-xs rounded-xl"
               />
