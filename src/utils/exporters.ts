@@ -4,10 +4,12 @@ import ExcelJS from 'exceljs';
 import JSZip from 'jszip';
 import {
   CardItem,
+  countShapeCells,
   ProjectData,
   renderCardDescription,
   renderSegmentsText,
   rgbToHex,
+  shapeToAscii,
 } from '../types/card';
 import { convertProjectToLegacy } from './legacyCompat';
 import { CARD_H, CARD_W, SvgCardCanvas } from '../components/SvgCardCanvas';
@@ -121,6 +123,74 @@ export function exportProjectMarkdown(project: ProjectData, cards: CardItem[]) {
     lines.push('');
     for (const kw of project.keywords) {
       lines.push(`- **${kw.name}**：${kw.description}`);
+    }
+  }
+
+  // Events
+  if (project.events.length > 0) {
+    lines.push('');
+    lines.push('## 事件与奇遇');
+    lines.push('');
+    for (const evt of project.events) {
+      lines.push(`### ${evt.title}（${evt.category === 'chain' ? '多阶段连锁' : '单阶段'} · ${evt.act}）`);
+      if (evt.background) lines.push(`> ${evt.background}`);
+      for (const stg of evt.stages) {
+        lines.push(`- **${stg.title}**${stg.triggerCondition ? `（条件：${stg.triggerCondition}）` : ''}：${stg.description}`);
+        for (const ch of stg.choices) {
+          const parts = [
+            ch.condition ? `条件:${ch.condition}` : '',
+            ch.cost ? `代价:${ch.cost}` : '',
+            ch.reward ? `收益:${ch.reward}` : '',
+            ch.flagSet ? `标记:${ch.flagSet}` : '',
+          ].filter(Boolean);
+          lines.push(`  - [${ch.label}] ${parts.join(' | ')}`);
+        }
+      }
+      lines.push('');
+    }
+  }
+
+  // Backpack Items
+  if (project.backpackItems.length > 0) {
+    lines.push('');
+    lines.push('## 背包道具');
+    lines.push('');
+    lines.push('| 名称 | 分类 | 占格形状 | 格数 | 价格 | 效果 | 描述 |');
+    lines.push('| --- | --- | --- | :---: | :---: | --- | --- |');
+    for (const item of project.backpackItems) {
+      lines.push(
+        `| **${item.name}** | ${item.category} | \`${shapeToAscii(item.shape)}\` | ${countShapeCells(item.shape)} | ${item.price} | ${item.effectText.replace(/\|/g, '\\|')} | ${item.description.replace(/\|/g, '\\|')} |`
+      );
+    }
+  }
+
+  // Enemies
+  if (project.enemies.length > 0) {
+    lines.push('');
+    lines.push('## 敌人图鉴');
+    lines.push('');
+    for (const en of project.enemies) {
+      lines.push(`### ${en.name}（${en.tier} · ${en.act} · HP ${en.hpMin}~${en.hpMax}）`);
+      if (en.passives) lines.push(`- 被动：${en.passives}`);
+      for (const intent of en.intents) {
+        lines.push(`- 意图 [${intent.name}] (${intent.type}${intent.value ? ` ${intent.value}` : ''}${intent.hits && intent.hits > 1 ? `×${intent.hits}` : ''})：${intent.description}`);
+      }
+      if (en.drops) lines.push(`- 掉落：${en.drops}`);
+      lines.push('');
+    }
+  }
+
+  // Relics
+  if (project.relics.length > 0) {
+    lines.push('');
+    lines.push('## 遗物图鉴');
+    lines.push('');
+    lines.push('| 名称 | 品质 | 触发时机 | 效果 | 风味文案 |');
+    lines.push('| --- | --- | --- | --- | --- |');
+    for (const rel of project.relics) {
+      lines.push(
+        `| **${rel.name}** | ${rel.tier} | ${rel.trigger} | ${rel.effect.replace(/\|/g, '\\|')} | ${rel.flavor.replace(/\|/g, '\\|')} |`
+      );
     }
   }
 
@@ -249,6 +319,124 @@ export async function exportProjectExcel(project: ProjectData, cards: CardItem[]
     };
     for (const kw of project.keywords) {
       kwSheet.addRow({ name: kw.name, desc: kw.description });
+    }
+  }
+
+  // Events Sheet
+  if (project.events.length > 0) {
+    const evtSheet = workbook.addWorksheet('事件与奇遇');
+    evtSheet.columns = [
+      { header: '事件标题', key: 'title', width: 20 },
+      { header: '类型', key: 'category', width: 12 },
+      { header: '章节', key: 'act', width: 12 },
+      { header: '阶段', key: 'stage', width: 20 },
+      { header: '选项', key: 'choice', width: 18 },
+      { header: '条件', key: 'condition', width: 18 },
+      { header: '代价', key: 'cost', width: 20 },
+      { header: '收益/结算', key: 'reward', width: 28 },
+      { header: '标记', key: 'flag', width: 16 },
+    ];
+    const h = evtSheet.getRow(1);
+    h.font = { bold: true, color: { argb: 'FFFFFFFF' } };
+    h.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF0F172A' } };
+    for (const evt of project.events) {
+      for (const stg of evt.stages) {
+        for (const ch of stg.choices) {
+          evtSheet.addRow({
+            title: evt.title,
+            category: evt.category === 'chain' ? '多阶段连锁' : '单阶段',
+            act: evt.act,
+            stage: stg.title,
+            choice: ch.label,
+            condition: ch.condition ?? '',
+            cost: ch.cost ?? '',
+            reward: ch.reward ?? '',
+            flag: ch.flagSet ?? '',
+          });
+        }
+      }
+    }
+  }
+
+  // Backpack Items Sheet
+  if (project.backpackItems.length > 0) {
+    const bpSheet = workbook.addWorksheet('背包道具');
+    bpSheet.columns = [
+      { header: '名称', key: 'name', width: 18 },
+      { header: '分类', key: 'category', width: 12 },
+      { header: '占格形状', key: 'shape', width: 20 },
+      { header: '占格数', key: 'cells', width: 10 },
+      { header: '价格', key: 'price', width: 10 },
+      { header: '实际效果', key: 'effect', width: 38 },
+      { header: '背景描述', key: 'desc', width: 32 },
+    ];
+    const h = bpSheet.getRow(1);
+    h.font = { bold: true, color: { argb: 'FFFFFFFF' } };
+    h.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF0F172A' } };
+    for (const item of project.backpackItems) {
+      bpSheet.addRow({
+        name: item.name,
+        category: item.category,
+        shape: shapeToAscii(item.shape),
+        cells: countShapeCells(item.shape),
+        price: item.price,
+        effect: item.effectText,
+        desc: item.description,
+      });
+    }
+  }
+
+  // Enemies Sheet
+  if (project.enemies.length > 0) {
+    const enSheet = workbook.addWorksheet('敌人图鉴');
+    enSheet.columns = [
+      { header: '名称', key: 'name', width: 18 },
+      { header: '定位', key: 'tier', width: 10 },
+      { header: '章节', key: 'act', width: 12 },
+      { header: '血量范围', key: 'hp', width: 14 },
+      { header: '被动特性', key: 'passives', width: 32 },
+      { header: '意图行动序列', key: 'intents', width: 46 },
+      { header: '掉落', key: 'drops', width: 26 },
+    ];
+    const h = enSheet.getRow(1);
+    h.font = { bold: true, color: { argb: 'FFFFFFFF' } };
+    h.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF0F172A' } };
+    for (const en of project.enemies) {
+      enSheet.addRow({
+        name: en.name,
+        tier: en.tier,
+        act: en.act,
+        hp: `${en.hpMin}~${en.hpMax}`,
+        passives: en.passives,
+        intents: en.intents
+          .map((i) => `[${i.name}] ${i.type}${i.value ? ` ${i.value}` : ''} - ${i.description}`)
+          .join('\n'),
+        drops: en.drops,
+      });
+    }
+  }
+
+  // Relics Sheet
+  if (project.relics.length > 0) {
+    const relSheet = workbook.addWorksheet('遗物图鉴');
+    relSheet.columns = [
+      { header: '名称', key: 'name', width: 18 },
+      { header: '品质', key: 'tier', width: 12 },
+      { header: '触发时机', key: 'trigger', width: 16 },
+      { header: '遗物效果', key: 'effect', width: 40 },
+      { header: '风味文案', key: 'flavor', width: 34 },
+    ];
+    const h = relSheet.getRow(1);
+    h.font = { bold: true, color: { argb: 'FFFFFFFF' } };
+    h.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF0F172A' } };
+    for (const rel of project.relics) {
+      relSheet.addRow({
+        name: rel.name,
+        tier: rel.tier,
+        trigger: rel.trigger,
+        effect: rel.effect,
+        flavor: rel.flavor,
+      });
     }
   }
 

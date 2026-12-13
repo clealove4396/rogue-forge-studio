@@ -55,35 +55,34 @@ jobs:
 
       - name: Prepare Release Files
         run: |
-          cp android/app/build/outputs/apk/debug/app-debug.apk CardForge.apk
-          cp dist/index.html CardForge.html
+          cp android/app/build/outputs/apk/debug/app-debug.apk RogueForge.apk
+          cp dist/index.html RogueForge.html
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: CardForge-APK
-          path: CardForge.apk
+          name: RogueForge-APK
+          path: RogueForge.apk
 
-      - name: Publish Release v1.0.0
+      - name: Publish Release v2.0.0
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.0.0
-          name: CardForge Studio v1.0.0
+          tag_name: v2.0.0
+          name: RogueForge Studio v2.0.0
           body: |
-            ## CardForge Studio v1.0.0（独立卡牌游戏开发小助手）
+            ## RogueForge Studio v2.0.0（肉鸽卡牌游戏全栈设计工坊）
 
             ### 下载说明
-            - **电脑端（Windows / macOS / Linux）**：下载 `CardForge.html`，直接双击在浏览器中打开即可离线使用，无需启动任何服务。
-            - **Android 端**：下载 `CardForge.apk` 安装使用（已内置专属图标与离线存储）。
+            - **电脑端（Windows / macOS / Linux）**：下载 `RogueForge.html`，双击在浏览器中打开即可离线使用，无需启动任何服务。
+            - **Android 端**：下载 `RogueForge.apk` 安装使用。
 
-            ### 主要特性
-            - 全屏卡面网格（自动 / 3~6 列）与紧凑列表双视图，支持多维排序与 Tag 筛选
-            - 5 套 Liquid Glass 磨砂主题（樱粉暗夜 / 星海极光 / 暮紫霓虹 / 琥珀曜金 / 流光冰白）
-            - 毫秒级本地实时自动保存 + 撤销重做
-            - 独立数值字段 + 词段与 `如果 [条件]，则` 逻辑块拼接 + 关键词快捷栏
-            - 内置手绘草图板（支持手绘与 `Ctrl+V` 贴图）+ SVG 自由拖拽排版
-            - 一键导出 Markdown / Excel（品质 RGB 填色）/ JSON / 分页高清 PNG 图集
+            ### 五大核心模块
+            1. **卡牌工坊**：卡面网格（3~6列）/ 紧凑列表双视图、多维排序筛选、条件 `如果…则` 与词段拼接、关键词快捷栏、内置手绘板、SVG 拖拽排版、分页高清 PNG 图集导出。
+            2. **事件管理器 & 生成器**：支持单阶段遭遇与多阶段连锁奇遇、条件/代价/收益/路线标记分支、关联敌人战斗，内置一键事件模板生成器。
+            3. **背包道具系统**：支持 5×5 自定义格子形状绘制（L形/T形/十字等任意形状）与一键旋转、品质/分类/价格/堆叠与实际效果配置。
+            4. **敌人图鉴**：普通/精英/首领定位、血量区间、被动机制、意图行动序列与掉落配置。
+            5. **遗物图鉴**：自定义 RGB 光晕、品质分级、触发时机快捷标签、遗物效果与风味文案。
           files: |
-            CardForge.html
-            CardForge.apk
+            RogueForge.html
+            RogueForge.apk
           make_latest: true

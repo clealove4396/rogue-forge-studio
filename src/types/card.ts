@@ -29,7 +29,6 @@ export type EffectCategory = 'offense' | 'defense' | 'support' | 'special';
 export interface EffectTemplate {
   id: string;
   label: string;
-  /** Use {n} as placeholder for numeric value, e.g. "造成 {n} 点伤害" */
   template: string;
   hasValue: boolean;
   defaultValue: number;
@@ -61,7 +60,6 @@ export interface CustomFieldDef {
   color: string;
 }
 
-/** Multi-form variant (compatible with external forms/variants JSON) */
 export interface CardVariant {
   label: string;
   text: string;
@@ -82,9 +80,7 @@ export interface CardItem {
   rarityId: string;
   tags: string[];
   segments: EffectSegment[];
-  /** Optional multi-form variants (e.g. 标准 / 强化) */
   variants?: CardVariant[];
-  /** Active variant index (compatible with `cur`) */
   activeVariantIndex?: number;
   customFields: Record<string, string | number>;
   artDataUrl?: string;
@@ -118,11 +114,157 @@ export interface CardElementLayout {
 
 export type CardLayoutMap = Record<CardElementId, CardElementLayout>;
 
+/* =========================================================
+   Module 2: Event Manager & Generator (Single / Chained)
+   ========================================================= */
+export type EventCategory = 'single' | 'chain';
+export type EventOutcomeType =
+  | 'reward'
+  | 'battle'
+  | 'leave'
+  | 'next_stage'
+  | 'branch_end';
+
+export interface EventChoice {
+  id: string;
+  label: string;
+  condition?: string;
+  cost?: string;
+  reward?: string;
+  outcomeType: EventOutcomeType;
+  nextStageId?: string;
+  battleEnemyId?: string;
+  flagSet?: string;
+}
+
+export interface EventStage {
+  id: string;
+  title: string;
+  triggerCondition?: string;
+  description: string;
+  choices: EventChoice[];
+}
+
+export interface GameEvent {
+  id: string;
+  title: string;
+  category: EventCategory;
+  act: string;
+  background: string;
+  tags: string[];
+  stages: EventStage[];
+  artDataUrl?: string;
+  createdAt: number;
+  updatedAt: number;
+}
+
+/* =========================================================
+   Module 3: Resident-Evil Style Grid Backpack Items
+   ========================================================= */
+export type BackpackItemCategory =
+  | 'consumable'
+  | 'weapon'
+  | 'equipment'
+  | 'material'
+  | 'key';
+
+export interface BackpackItem {
+  id: string;
+  name: string;
+  category: BackpackItemCategory;
+  rarityId: string;
+  /** 2D matrix of 0/1 representing custom grid occupancy shape */
+  shape: number[][];
+  color: string;
+  effectText: string;
+  description: string;
+  stackable: boolean;
+  maxStack: number;
+  price: number;
+  tags: string[];
+  artDataUrl?: string;
+  createdAt: number;
+  updatedAt: number;
+}
+
+/* =========================================================
+   Module 4: Enemy Bestiary
+   ========================================================= */
+export type EnemyTier = 'normal' | 'elite' | 'boss';
+export type IntentType =
+  | 'attack'
+  | 'defend'
+  | 'buff'
+  | 'debuff'
+  | 'summon'
+  | 'special';
+
+export interface EnemyIntent {
+  id: string;
+  name: string;
+  type: IntentType;
+  value?: number;
+  hits?: number;
+  description: string;
+  patternNote?: string;
+}
+
+export interface EnemyItem {
+  id: string;
+  name: string;
+  tier: EnemyTier;
+  act: string;
+  hpMin: number;
+  hpMax: number;
+  passives: string;
+  intents: EnemyIntent[];
+  drops: string;
+  tags: string[];
+  artDataUrl?: string;
+  createdAt: number;
+  updatedAt: number;
+}
+
+/* =========================================================
+   Module 5: Relics
+   ========================================================= */
+export type RelicTier =
+  | 'starter'
+  | 'common'
+  | 'uncommon'
+  | 'rare'
+  | 'boss'
+  | 'event'
+  | 'shop';
+
+export interface RelicItem {
+  id: string;
+  name: string;
+  tier: RelicTier;
+  rgb: RGBColor;
+  trigger: string;
+  effect: string;
+  flavor: string;
+  tags: string[];
+  artDataUrl?: string;
+  createdAt: number;
+  updatedAt: number;
+}
+
+/* =========================================================
+   Unified Project Data
+   ========================================================= */
+export type StudioModule = 'cards' | 'events' | 'backpack' | 'enemies' | 'relics';
+
 export interface ProjectData {
   version: number;
   projectName: string;
   forms: string[];
   cards: CardItem[];
+  events: GameEvent[];
+  backpackItems: BackpackItem[];
+  enemies: EnemyItem[];
+  relics: RelicItem[];
   classes: ClassDef[];
   rarities: RarityDef[];
   keywords: KeywordDef[];
@@ -193,12 +335,16 @@ export function renderSegmentsText(
         }
       }
       if (!body) return '';
-      const isLast = idx === segments.length - 1;
+      const isLast = idx === cardLengthFallback(segments) - 1;
       const sep = seg.separator ?? (isLast ? '。' : '，');
       return `${body}${sep}`;
     })
     .filter(Boolean)
     .join('');
+}
+
+function cardLengthFallback(segments: EffectSegment[]): number {
+  return segments.length;
 }
 
 export function getActiveVariant(card: CardItem): CardVariant | null {
@@ -228,4 +374,60 @@ export function renderCardDescription(
     return activeVar.text ?? '';
   }
   return renderSegmentsText(card.segments, templates);
+}
+
+/** Trim empty outer rows/cols from a 2D shape matrix */
+export function trimShapeMatrix(matrix: number[][]): number[][] {
+  let minR = Infinity;
+  let maxR = -1;
+  let minC = Infinity;
+  let maxC = -1;
+  for (let r = 0; r < matrix.length; r++) {
+    for (let c = 0; c < (matrix[r]?.length ?? 0); c++) {
+      if (matrix[r][c]) {
+        minR = Math.min(minR, r);
+        maxR = Math.max(maxR, r);
+        minC = Math.min(minC, c);
+        maxC = Math.max(maxC, c);
+      }
+    }
+  }
+  if (maxR < minR || maxC < minC) return [[1]];
+  const res: number[][] = [];
+  for (let r = minR; r <= maxR; r++) {
+    const row: number[] = [];
+    for (let c = minC; c <= maxC; c++) {
+      row.push(matrix[r]?.[c] ? 1 : 0);
+    }
+    res.push(row);
+  }
+  return res;
+}
+
+export function rotateShapeMatrix(matrix: number[][]): number[][] {
+  const rows = matrix.length;
+  const cols = matrix[0]?.length ?? 1;
+  const rotated: number[][] = Array.from({ length: cols }, () =>
+    Array(rows).fill(0)
+  );
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      rotated[c][rows - 1 - r] = matrix[r][c] ? 1 : 0;
+    }
+  }
+  return trimShapeMatrix(rotated);
+}
+
+export function countShapeCells(matrix: number[][]): number {
+  let total = 0;
+  for (const row of matrix) {
+    for (const cell of row) {
+      if (cell) total++;
+    }
+  }
+  return total;
+}
+
+export function shapeToAscii(matrix: number[][]): string {
+  return matrix.map((r) => r.map((v) => (v ? '■' : '□')).join('')).join(' / ');
 }

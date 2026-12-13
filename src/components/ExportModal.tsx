@@ -142,9 +142,9 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                 >
                   <FileJson className="w-5 h-5 text-amber-300 shrink-0 mt-0.5" />
                   <div>
-                    <div className="text-xs font-bold">CardForge 完整 JSON</div>
+                    <div className="text-xs font-bold">RogueForge 完整工程 JSON</div>
                     <div className="text-[11px] opacity-65 mt-0.5">
-                      保留 SVG 排版、词段结构、品质 RGB 与自定义字段
+                      含卡牌、事件、背包道具、敌人、遗物与排版
                     </div>
                   </div>
                 </button>

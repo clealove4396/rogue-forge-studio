@@ -1,10 +1,14 @@
 import {
+  BackpackItem,
   CardLayoutMap,
   ClassDef,
   EffectTemplate,
+  EnemyItem,
+  GameEvent,
   KeywordDef,
   ProjectData,
   RarityDef,
+  RelicItem,
 } from '../types/card';
 
 export const DEFAULT_RARITIES: RarityDef[] = [
@@ -179,11 +183,277 @@ export const DEFAULT_LAYOUT: CardLayoutMap = {
   tags: { id: 'tags', label: 'Tag 标签栏', x: 180, y: 484, fontSize: 11, visible: true },
 };
 
+export function createDefaultEvents(now: number): GameEvent[] {
+  return [
+    {
+      id: 'evt-demo-1',
+      title: '迷雾祭坛',
+      category: 'single',
+      act: '第一章',
+      background: '旅途中遇到一座散发微光的古老祭坛，似乎在等待某种代价交换。',
+      tags: ['交易', '高风险'],
+      stages: [
+        {
+          id: 'stg-1',
+          title: 'Step 1：祭坛抉择',
+          triggerCondition: '探索节点随机触发',
+          description: '石台上的符文缓缓亮起，你可以献出生命换取力量，或谨慎离开。',
+          choices: [
+            {
+              id: 'ch-1',
+              label: '献祭生命',
+              condition: '当前生命 > 10',
+              cost: '失去 10 点生命',
+              reward: '获得 1 件稀有遗物',
+              outcomeType: 'reward',
+            },
+            {
+              id: 'ch-2',
+              label: '强行摧毁',
+              cost: '触发守卫战斗',
+              reward: '普通战利品 + 额外金币',
+              outcomeType: 'battle',
+              battleEnemyId: 'enemy-demo-1',
+            },
+            {
+              id: 'ch-3',
+              label: '转身离开',
+              reward: '无事发生',
+              outcomeType: 'leave',
+            },
+          ],
+        },
+      ],
+      createdAt: now - 2000,
+      updatedAt: now - 2000,
+    },
+    {
+      id: 'evt-demo-2',
+      title: '流浪铁匠的委托',
+      category: 'chain',
+      act: '第一章',
+      background: '一名落魄铁匠在营地外求助，你的选择将决定后续章节的重逢结局。',
+      tags: ['连锁', '遗物'],
+      stages: [
+        {
+          id: 'stg-c1',
+          title: 'Step 1：初次相遇',
+          triggerCondition: '第一章奇遇',
+          description: '铁匠请求你资助一些旅费与矿石，用来重铸他的炉火。',
+          choices: [
+            {
+              id: 'ch-c1',
+              label: '慷慨资助',
+              condition: '金币 ≥ 50',
+              cost: '失去 50 金币',
+              reward: '激活后续重逢事件',
+              outcomeType: 'next_stage',
+              nextStageId: 'stg-c2',
+              flagSet: 'blacksmith=helped',
+            },
+            {
+              id: 'ch-c2',
+              label: '婉拒离开',
+              reward: '事件线结束',
+              outcomeType: 'branch_end',
+            },
+          ],
+        },
+        {
+          id: 'stg-c2',
+          title: 'Step 2：炉火重燃',
+          triggerCondition: '前置标记 blacksmith=helped',
+          description: '你在后续区域再次遇到铁匠，他已重振工坊并为你打造了专属装备。',
+          choices: [
+            {
+              id: 'ch-c3',
+              label: '接受谢礼',
+              reward: '免费升级 2 张卡牌并获得 1 件遗物',
+              outcomeType: 'reward',
+            },
+          ],
+        },
+      ],
+      createdAt: now - 1000,
+      updatedAt: now - 1000,
+    },
+  ];
+}
+
+export function createDefaultBackpackItems(now: number): BackpackItem[] {
+  return [
+    {
+      id: 'bp-demo-1',
+      name: '急救药剂',
+      category: 'consumable',
+      rarityId: 'common',
+      shape: [
+        [1],
+        [1],
+      ],
+      color: '#10b981',
+      effectText: '战斗中使用：恢复 12 点生命。',
+      description: '便携玻璃瓶装浓缩草药，占 1×2 竖格。',
+      stackable: true,
+      maxStack: 3,
+      price: 35,
+      tags: ['回复', '消耗品'],
+      createdAt: now - 3000,
+      updatedAt: now - 3000,
+    },
+    {
+      id: 'bp-demo-2',
+      name: '重型扳手',
+      category: 'weapon',
+      rarityId: 'rare',
+      shape: [
+        [1, 0],
+        [1, 0],
+        [1, 1],
+      ],
+      color: '#38bdf8',
+      effectText: '位于背包时：所有攻击牌额外造成 2 点伤害。',
+      description: '经典的 L 形占格装备，适合卡在背包角落。',
+      stackable: false,
+      maxStack: 1,
+      price: 110,
+      tags: ['增伤', 'L形'],
+      createdAt: now - 2000,
+      updatedAt: now - 2000,
+    },
+    {
+      id: 'bp-demo-3',
+      name: '星核电池',
+      category: 'equipment',
+      rarityId: 'epic',
+      shape: [
+        [0, 1, 0],
+        [1, 1, 1],
+      ],
+      color: '#c084fc',
+      effectText: '每场战斗第一回合额外获得 1 点能量；相邻道具效果 +25%。',
+      description: 'T 形能量核心，能为四周相邻格子的装备供能。',
+      stackable: false,
+      maxStack: 1,
+      price: 180,
+      tags: ['能量', '相邻加成'],
+      createdAt: now - 1000,
+      updatedAt: now - 1000,
+    },
+  ];
+}
+
+export function createDefaultEnemies(now: number): EnemyItem[] {
+  return [
+    {
+      id: 'enemy-demo-1',
+      name: '遗迹石像鬼',
+      tier: 'normal',
+      act: '第一章',
+      hpMin: 44,
+      hpMax: 50,
+      passives: '金属外壳：每回合结束获得 4 点格挡。',
+      intents: [
+        {
+          id: 'int-1',
+          name: '石爪拍击',
+          type: 'attack',
+          value: 9,
+          hits: 1,
+          description: '造成 9 点伤害。',
+          patternNote: '第 1 回合固定',
+        },
+        {
+          id: 'int-2',
+          name: '硬化姿态',
+          type: 'defend',
+          value: 10,
+          description: '获得 10 点格挡并获得 2 点力量。',
+          patternNote: '随机 40%',
+        },
+      ],
+      drops: '15~22 金币 · 普通卡牌奖励',
+      tags: ['构装体', '高护甲'],
+      createdAt: now - 2000,
+      updatedAt: now - 2000,
+    },
+    {
+      id: 'enemy-demo-2',
+      name: '熔炉巨像',
+      tier: 'boss',
+      act: '第一章',
+      hpMin: 220,
+      hpMax: 240,
+      passives: '过热核心：生命低于 50% 时进入狂暴阶段，所有攻击次数 +1。',
+      intents: [
+        {
+          id: 'int-b1',
+          name: '熔岩重锤',
+          type: 'attack',
+          value: 18,
+          hits: 1,
+          description: '造成 18 点伤害，向弃牌堆塞入 2 张灼伤。',
+          patternNote: '循环 1',
+        },
+        {
+          id: 'int-b2',
+          name: '蒸汽护罩',
+          type: 'defend',
+          value: 20,
+          description: '获得 20 点格挡并清除自身 1 层减益。',
+          patternNote: '循环 2',
+        },
+        {
+          id: 'int-b3',
+          name: '过载增压',
+          type: 'buff',
+          value: 4,
+          description: '获得 4 点力量。',
+          patternNote: '循环 3',
+        },
+      ],
+      drops: '100 金币 · 稀有卡牌 · 首领遗物三选一',
+      tags: ['首领', '灼伤'],
+      createdAt: now - 1000,
+      updatedAt: now - 1000,
+    },
+  ];
+}
+
+export function createDefaultRelics(now: number): RelicItem[] {
+  return [
+    {
+      id: 'rel-demo-1',
+      name: '余烬徽章',
+      tier: 'starter',
+      rgb: { r: 244, g: 114, b: 182 },
+      trigger: '战斗结束',
+      effect: '每场战斗结束后回复 6 点生命。',
+      flavor: '尚有余温的古老徽记，在黑暗中微弱搏动。',
+      tags: ['续航', '初始'],
+      createdAt: now - 2000,
+      updatedAt: now - 2000,
+    },
+    {
+      id: 'rel-demo-2',
+      name: '棱镜沙漏',
+      tier: 'rare',
+      rgb: { r: 251, g: 191, b: 36 },
+      trigger: '回合开始',
+      effect: '每第 3 个回合开始时，额外获得 1 点能量并抽 1 张牌。',
+      flavor: '沙粒逆流而上，为持有者偷来片刻喘息。',
+      tags: ['回费', '过牌'],
+      createdAt: now - 1000,
+      updatedAt: now - 1000,
+    },
+  ];
+}
+
 export function createInitialProject(): ProjectData {
   const now = Date.now();
   return {
-    version: 1,
-    projectName: '新卡牌构思项目',
+    version: 2,
+    projectName: 'RogueForge 原型项目',
     forms: ['标准', '强化'],
     classes: DEFAULT_CLASSES,
     rarities: DEFAULT_RARITIES,
@@ -191,6 +461,10 @@ export function createInitialProject(): ProjectData {
     effectTemplates: DEFAULT_EFFECT_TEMPLATES,
     customFieldDefs: [],
     layout: structuredClone(DEFAULT_LAYOUT),
+    events: createDefaultEvents(now),
+    backpackItems: createDefaultBackpackItems(now),
+    enemies: createDefaultEnemies(now),
+    relics: createDefaultRelics(now),
     updatedAt: now,
     cards: [
       {

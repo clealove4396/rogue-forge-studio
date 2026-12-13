@@ -1,6 +1,6 @@
 {
-  "appId": "com.cardforge.studio",
-  "appName": "CardForge",
+  "appId": "com.rogueforge.studio",
+  "appName": "RogueForge",
   "webDir": "dist",
   "android": {
     "backgroundColor": "#09080f"

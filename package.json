@@ -1,8 +1,8 @@
 {
-  "name": "card-forge",
+  "name": "rogue-forge-studio",
   "private": false,
-  "version": "1.0.0",
-  "description": "Local-first card game ideation & prototyping studio with iOS Liquid Glass UI, structured effect segments, draggable SVG templates, and multi-format export.",
+  "version": "2.0.0",
+  "description": "All-in-one local-first Roguelike Deckbuilder design suite: Cards, Events, Grid Backpack Items, Enemies, and Relics.",
   "license": "MIT",
   "type": "module",
   "scripts": {

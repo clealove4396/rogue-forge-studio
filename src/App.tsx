@@ -1,11 +1,16 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import {
+  Backpack,
+  Compass,
   Download,
+  Gem,
+  Layers,
   LayoutGrid,
   List,
   Plus,
   Search,
+  Skull,
   SlidersHorizontal,
   Sparkles,
   Upload,
@@ -17,7 +22,7 @@ import {
   type ThemeId,
   useCardStore,
 } from './store/useCardStore';
-import { renderCardDescription } from './types/card';
+import { renderCardDescription, StudioModule } from './types/card';
 import {
   GlassButton,
   GlassPanel,
@@ -27,6 +32,10 @@ import {
 } from './components/LiquidGlass';
 import { CardGalleryGrid } from './components/CardGalleryGrid';
 import { CardEditorPanel } from './components/CardEditorPanel';
+import { EventsWorkspace } from './components/EventsWorkspace';
+import { BackpackWorkspace } from './components/BackpackWorkspace';
+import { EnemiesWorkspace } from './components/EnemiesWorkspace';
+import { RelicsWorkspace } from './components/RelicsWorkspace';
 import { ConfigModal, type ConfigTab } from './components/ConfigModal';
 import { ExportModal } from './components/ExportModal';
 
@@ -46,12 +55,25 @@ const COL_OPTIONS: Array<{ value: GridCols; label: string }> = [
   { value: 6, label: '6列' },
 ];
 
+const MODULES: Array<{
+  id: StudioModule;
+  label: string;
+  icon: React.FC<{ className?: string }>;
+}> = [
+  { id: 'cards', label: '卡牌', icon: Layers },
+  { id: 'events', label: '事件', icon: Compass },
+  { id: 'backpack', label: '背包', icon: Backpack },
+  { id: 'enemies', label: '敌人', icon: Skull },
+  { id: 'relics', label: '遗物', icon: Gem },
+];
+
 export default function App() {
   const {
     project,
     hydrated,
     saveStatus,
     lastSavedAt,
+    activeModule,
     selectedCardId,
     theme,
     viewMode,
@@ -63,6 +85,7 @@ export default function App() {
     tagFilterMode,
     sortBy,
     hydrate,
+    setActiveModule,
     setTheme,
     setViewMode,
     setGridCols,
@@ -192,7 +215,7 @@ export default function App() {
       const parsed = JSON.parse(text);
       const res = importProjectJson(parsed);
       setEditorOpen(false);
-      showToast(`已导入 ${res.count} 张卡牌`);
+      showToast(`已导入 ${res.count} 张卡牌及项目数据`);
     } catch {
       showToast('JSON 解析失败，请检查文件格式');
     }
@@ -211,6 +234,14 @@ export default function App() {
         second: '2-digit',
       })
     : '';
+
+  const moduleCounts: Record<StudioModule, number> = {
+    cards: project.cards.length,
+    events: project.events.length,
+    backpack: project.backpackItems.length,
+    enemies: project.enemies.length,
+    relics: project.relics.length,
+  };
 
   return (
     <div
@@ -238,11 +269,12 @@ export default function App() {
       />
 
       {/* Top Floating Bar */}
-      <header className="px-4 pt-3.5 pb-1 z-20 shrink-0 space-y-2.5">
+      <header className="px-4 pt-3.5 pb-1.5 z-20 shrink-0 space-y-2.5">
         <GlassPanel
           sheen
-          className="rounded-full px-4 py-2 flex items-center justify-between gap-3 flex-wrap"
+          className="rounded-full px-4 py-2 flex items-center justify-between gap-2.5 flex-wrap"
         >
+          {/* Left: Brand & Save Dot */}
           <div className="flex items-center gap-2.5 min-w-0">
             <div
               className="w-7 h-7 rounded-full text-white flex items-center justify-center shrink-0"
@@ -257,11 +289,11 @@ export default function App() {
             <input
               value={project.projectName}
               onChange={(e) => setProjectName(e.target.value)}
-              className="bg-transparent font-semibold text-sm outline-none border-b border-transparent focus:border-[var(--cf-accent-1)] w-32 sm:w-44 truncate"
+              className="bg-transparent font-semibold text-sm outline-none border-b border-transparent focus:border-[var(--cf-accent-1)] w-28 sm:w-36 truncate"
               title="修改项目名称"
             />
             <span
-              className="inline-flex items-center gap-1.5 text-[11px] opacity-60"
+              className="hidden xl:inline-flex items-center gap-1.5 text-[11px] opacity-60"
               title={savedTime ? `上次自动保存：${savedTime}` : '实时自动保存'}
             >
               <span
@@ -271,14 +303,51 @@ export default function App() {
                     : 'bg-emerald-400'
                 }`}
               />
-              <span className="hidden sm:inline">
+              <span>
                 {saveStatus === 'saving' || !hydrated ? '保存中' : `已保存 ${savedTime}`}
               </span>
             </span>
           </div>
 
-          <div className="flex items-center gap-2 flex-wrap">
-            {/* Compact 5-Theme Swatch Selector */}
+          {/* Center: 5-Module iOS Segmented Switcher */}
+          <nav className="inline-flex items-center p-1 rounded-full bg-black/15 border border-[var(--cf-border)] gap-0.5">
+            {MODULES.map((m) => {
+              const Icon = m.icon;
+              const active = activeModule === m.id;
+              return (
+                <button
+                  key={m.id}
+                  onClick={() => {
+                    setActiveModule(m.id);
+                    setEditorOpen(false);
+                  }}
+                  className={`relative px-2.5 sm:px-3 py-1 text-xs rounded-full inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
+                    active ? 'text-white font-semibold' : 'opacity-65 hover:opacity-100'
+                  }`}
+                >
+                  {active && (
+                    <motion.span
+                      layoutId="studio-module-pill"
+                      transition={IOS_SPRING}
+                      className="absolute inset-0 rounded-full liquid-btn-primary"
+                    />
+                  )}
+                  <Icon className="w-3.5 h-3.5 relative z-10" />
+                  <span className="relative z-10">{m.label}</span>
+                  <span
+                    className={`relative z-10 text-[10px] hidden md:inline ${
+                      active ? 'opacity-85' : 'opacity-50'
+                    }`}
+                  >
+                    {moduleCounts[m.id]}
+                  </span>
+                </button>
+              );
+            })}
+          </nav>
+
+          {/* Right: Themes + Import/Config/Export */}
+          <div className="flex items-center gap-1.5 flex-wrap">
             <div
               className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-black/15 border border-[var(--cf-border)]"
               title="切换界面主题"
@@ -301,18 +370,6 @@ export default function App() {
               })}
             </div>
 
-            <GlassButton
-              size="xs"
-              variant="primary"
-              onClick={() => {
-                addCard();
-                setEditorOpen(true);
-              }}
-            >
-              <Plus className="w-3.5 h-3.5" />
-              新建
-            </GlassButton>
-
             <input
               ref={importInputRef}
               type="file"
@@ -327,7 +384,7 @@ export default function App() {
             <GlassButton
               size="xs"
               onClick={() => importInputRef.current?.click()}
-              title="导入 JSON 文件（支持直接拖拽至页面）"
+              title="导入 JSON 文件（支持拖拽至页面）"
             >
               <Upload className="w-3.5 h-3.5" />
               导入
@@ -344,198 +401,215 @@ export default function App() {
               规则库
             </GlassButton>
 
-            <GlassButton size="xs" onClick={() => setExportOpen(true)}>
+            <GlassButton
+              size="xs"
+              variant="primary"
+              onClick={() => setExportOpen(true)}
+            >
               <Download className="w-3.5 h-3.5" />
               导出
             </GlassButton>
           </div>
         </GlassPanel>
 
-        {/* Filter + Sort + View & Grid Columns Bar */}
-        <div className="flex items-center flex-wrap gap-2 px-1">
-          <div className="relative w-40 sm:w-48">
-            <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 opacity-45" />
-            <input
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="搜索卡牌..."
-              className="liquid-input w-full pl-8 pr-7 py-1 text-xs rounded-full"
-            />
-            {searchQuery && (
-              <button
-                onClick={() => setSearchQuery('')}
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 opacity-55 hover:opacity-100 cursor-pointer"
-              >
-                <X className="w-3 h-3" />
-              </button>
-            )}
-          </div>
-
-          <select
-            value={filterClassId}
-            onChange={(e) => setFilterClassId(e.target.value)}
-            className="liquid-input text-xs px-2.5 py-1 rounded-full cursor-pointer"
-            title="按职业筛选"
-          >
-            <option value="all">全部职业</option>
-            {project.classes.map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.name}
-              </option>
-            ))}
-          </select>
-
-          <select
-            value={filterRarityId}
-            onChange={(e) => setFilterRarityId(e.target.value)}
-            className="liquid-input text-xs px-2.5 py-1 rounded-full cursor-pointer"
-            title="按品质筛选"
-          >
-            <option value="all">全部品质</option>
-            {project.rarities.map((r) => (
-              <option key={r.id} value={r.id}>
-                {r.name}
-              </option>
-            ))}
-          </select>
-
-          {/* Sort Order */}
-          <select
-            value={sortBy}
-            onChange={(e) => setSortBy(e.target.value as SortBy)}
-            className="liquid-input text-xs px-2.5 py-1 rounded-full cursor-pointer"
-            title="排列顺序"
-          >
-            <option value="updated">最近编辑</option>
-            <option value="cost-asc">费用升序</option>
-            <option value="cost-desc">费用降序</option>
-            <option value="attack-desc">攻击降序</option>
-            <option value="rarity">按品质</option>
-            <option value="name">按名称</option>
-          </select>
-
-          {/* Tags */}
-          {allTags.length > 0 && (
-            <div className="flex items-center gap-1 flex-wrap">
-              {allTags.slice(0, 10).map((tag) => {
-                const active = filterTags.includes(tag);
-                return (
-                  <button
-                    key={tag}
-                    onClick={() => toggleFilterTag(tag)}
-                    className={`px-2.5 py-0.5 text-[11px] rounded-full cursor-pointer transition-colors ${
-                      active
-                        ? 'liquid-active-chip shadow-sm'
-                        : 'bg-white/[0.06] opacity-70 hover:opacity-100'
-                    }`}
-                  >
-                    #{tag}
-                  </button>
-                );
-              })}
-              {hasFilters && (
+        {/* Card Module Sub-bar (only when on Cards module) */}
+        {activeModule === 'cards' && (
+          <div className="flex items-center flex-wrap gap-2 px-1">
+            <div className="relative w-40 sm:w-48">
+              <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 opacity-45" />
+              <input
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="搜索卡牌..."
+                className="liquid-input w-full pl-8 pr-7 py-1 text-xs rounded-full"
+              />
+              {searchQuery && (
                 <button
-                  onClick={clearFilters}
-                  className="text-[11px] text-rose-400 hover:underline px-1.5 cursor-pointer"
+                  onClick={() => setSearchQuery('')}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 opacity-55 hover:opacity-100 cursor-pointer"
                 >
-                  重置
+                  <X className="w-3 h-3" />
                 </button>
               )}
             </div>
-          )}
 
-          {/* Right: Grid Columns + View Mode Toggle */}
-          <div className="ml-auto flex items-center gap-2">
-            {viewMode === 'grid' && (
-              <div className="hidden md:inline-flex items-center p-0.5 rounded-full bg-black/15 border border-[var(--cf-border)] text-[11px]">
-                {COL_OPTIONS.map((opt) => {
-                  const active = gridCols === opt.value;
+            <select
+              value={filterClassId}
+              onChange={(e) => setFilterClassId(e.target.value)}
+              className="liquid-input text-xs px-2.5 py-1 rounded-full cursor-pointer"
+            >
+              <option value="all">全部职业</option>
+              {project.classes.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.name}
+                </option>
+              ))}
+            </select>
+
+            <select
+              value={filterRarityId}
+              onChange={(e) => setFilterRarityId(e.target.value)}
+              className="liquid-input text-xs px-2.5 py-1 rounded-full cursor-pointer"
+            >
+              <option value="all">全部品质</option>
+              {project.rarities.map((r) => (
+                <option key={r.id} value={r.id}>
+                  {r.name}
+                </option>
+              ))}
+            </select>
+
+            <select
+              value={sortBy}
+              onChange={(e) => setSortBy(e.target.value as SortBy)}
+              className="liquid-input text-xs px-2.5 py-1 rounded-full cursor-pointer"
+            >
+              <option value="updated">最近编辑</option>
+              <option value="cost-asc">费用升序</option>
+              <option value="cost-desc">费用降序</option>
+              <option value="attack-desc">攻击降序</option>
+              <option value="rarity">按品质</option>
+              <option value="name">按名称</option>
+            </select>
+
+            {allTags.length > 0 && (
+              <div className="flex items-center gap-1 flex-wrap">
+                {allTags.slice(0, 8).map((tag) => {
+                  const active = filterTags.includes(tag);
                   return (
                     <button
-                      key={String(opt.value)}
-                      onClick={() => setGridCols(opt.value)}
-                      className={`px-2 py-0.5 rounded-full cursor-pointer transition-colors ${
-                        active ? 'liquid-active-chip font-medium' : 'opacity-65 hover:opacity-100'
+                      key={tag}
+                      onClick={() => toggleFilterTag(tag)}
+                      className={`px-2.5 py-0.5 text-[11px] rounded-full cursor-pointer transition-colors ${
+                        active
+                          ? 'liquid-active-chip shadow-sm'
+                          : 'bg-white/[0.06] opacity-70 hover:opacity-100'
                       }`}
                     >
-                      {opt.label}
+                      #{tag}
                     </button>
                   );
                 })}
+                {hasFilters && (
+                  <button
+                    onClick={clearFilters}
+                    className="text-[11px] text-rose-400 hover:underline px-1.5 cursor-pointer"
+                  >
+                    重置
+                  </button>
+                )}
               </div>
             )}
 
-            <div className="inline-flex items-center p-0.5 rounded-full bg-black/15 border border-[var(--cf-border)]">
-              <button
-                onClick={() => setViewMode('grid')}
-                title="卡面网格视图"
-                className={`p-1.5 rounded-full cursor-pointer transition-colors ${
-                  viewMode === 'grid'
-                    ? 'liquid-active-chip'
-                    : 'opacity-60 hover:opacity-100'
-                }`}
-              >
-                <LayoutGrid className="w-3.5 h-3.5" />
-              </button>
-              <button
-                onClick={() => setViewMode('list')}
-                title="紧凑列表视图"
-                className={`p-1.5 rounded-full cursor-pointer transition-colors ${
-                  viewMode === 'list'
-                    ? 'liquid-active-chip'
-                    : 'opacity-60 hover:opacity-100'
-                }`}
-              >
-                <List className="w-3.5 h-3.5" />
-              </button>
-            </div>
+            <div className="ml-auto flex items-center gap-2">
+              {viewMode === 'grid' && (
+                <div className="hidden md:inline-flex items-center p-0.5 rounded-full bg-black/15 border border-[var(--cf-border)] text-[11px]">
+                  {COL_OPTIONS.map((opt) => {
+                    const active = gridCols === opt.value;
+                    return (
+                      <button
+                        key={String(opt.value)}
+                        onClick={() => setGridCols(opt.value)}
+                        className={`px-2 py-0.5 rounded-full cursor-pointer transition-colors ${
+                          active ? 'liquid-active-chip font-medium' : 'opacity-65 hover:opacity-100'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
 
-            <span className="text-[11px] opacity-55 hidden sm:inline">
-              {filteredCards.length} 张
-            </span>
+              <div className="inline-flex items-center p-0.5 rounded-full bg-black/15 border border-[var(--cf-border)]">
+                <button
+                  onClick={() => setViewMode('grid')}
+                  title="卡面网格视图"
+                  className={`p-1.5 rounded-full cursor-pointer transition-colors ${
+                    viewMode === 'grid'
+                      ? 'liquid-active-chip'
+                      : 'opacity-60 hover:opacity-100'
+                  }`}
+                >
+                  <LayoutGrid className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  onClick={() => setViewMode('list')}
+                  title="紧凑列表视图"
+                  className={`p-1.5 rounded-full cursor-pointer transition-colors ${
+                    viewMode === 'list'
+                      ? 'liquid-active-chip'
+                      : 'opacity-60 hover:opacity-100'
+                  }`}
+                >
+                  <List className="w-3.5 h-3.5" />
+                </button>
+              </div>
+
+              <GlassButton
+                size="xs"
+                variant="primary"
+                onClick={() => {
+                  addCard();
+                  setEditorOpen(true);
+                }}
+              >
+                <Plus className="w-3.5 h-3.5" />
+                新建卡牌
+              </GlassButton>
+            </div>
           </div>
-        </div>
+        )}
       </header>
 
-      {/* Main Stage */}
-      <main className="flex-1 min-h-0 relative z-10 flex overflow-hidden">
-        <div className="flex-1 min-w-0 h-full">
-          <CardGalleryGrid
-            cards={filteredCards}
-            selectedCardId={editorOpen ? selectedCardId : null}
-            viewMode={viewMode}
-            gridCols={gridCols}
-            onSelectCard={(id) => {
-              selectCard(id);
-              setEditorOpen(true);
-            }}
-            onAddCard={() => {
-              addCard();
-              setEditorOpen(true);
-            }}
-          />
-        </div>
-
-        <AnimatePresence>
-          {editorOpen && selectedCard && (
-            <motion.aside
-              initial={{ opacity: 0, x: 44 }}
-              animate={{ opacity: 1, x: 0 }}
-              exit={{ opacity: 0, x: 44 }}
-              transition={IOS_SHEET}
-              className="w-full sm:w-[400px] lg:w-[420px] shrink-0 h-full pr-4 pb-4 pt-2"
-            >
-              <CardEditorPanel
-                card={selectedCard}
-                onClose={() => setEditorOpen(false)}
-                onOpenConfig={(t) => {
-                  if (t) setConfigTab(t);
-                  setConfigOpen(true);
+      {/* Main Workspace Router */}
+      <main className="flex-1 min-h-0 relative z-10 overflow-hidden">
+        {activeModule === 'cards' && (
+          <div className="h-full flex overflow-hidden">
+            <div className="flex-1 min-w-0 h-full">
+              <CardGalleryGrid
+                cards={filteredCards}
+                selectedCardId={editorOpen ? selectedCardId : null}
+                viewMode={viewMode}
+                gridCols={gridCols}
+                onSelectCard={(id) => {
+                  selectCard(id);
+                  setEditorOpen(true);
+                }}
+                onAddCard={() => {
+                  addCard();
+                  setEditorOpen(true);
                 }}
               />
-            </motion.aside>
-          )}
-        </AnimatePresence>
+            </div>
+
+            <AnimatePresence>
+              {editorOpen && selectedCard && (
+                <motion.aside
+                  initial={{ opacity: 0, x: 44 }}
+                  animate={{ opacity: 1, x: 0 }}
+                  exit={{ opacity: 0, x: 44 }}
+                  transition={IOS_SHEET}
+                  className="w-full sm:w-[400px] lg:w-[420px] shrink-0 h-full pr-4 pb-4 pt-2"
+                >
+                  <CardEditorPanel
+                    card={selectedCard}
+                    onClose={() => setEditorOpen(false)}
+                    onOpenConfig={(t) => {
+                      if (t) setConfigTab(t);
+                      setConfigOpen(true);
+                    }}
+                  />
+                </motion.aside>
+              )}
+            </AnimatePresence>
+          </div>
+        )}
+
+        {activeModule === 'events' && <EventsWorkspace />}
+        {activeModule === 'backpack' && <BackpackWorkspace />}
+        {activeModule === 'enemies' && <EnemiesWorkspace />}
+        {activeModule === 'relics' && <RelicsWorkspace />}
       </main>
 
       <ConfigModal

@@ -1,7 +1,15 @@
 import { create } from 'zustand';
-import { createInitialProject, DEFAULT_LAYOUT } from '../data/defaults';
+import {
+  createDefaultBackpackItems,
+  createDefaultEnemies,
+  createDefaultEvents,
+  createDefaultRelics,
+  createInitialProject,
+  DEFAULT_LAYOUT,
+} from '../data/defaults';
 import { loadProjectFromDB, saveProjectToDB } from '../db/storage';
 import {
+  BackpackItem,
   CardElementId,
   CardElementLayout,
   CardItem,
@@ -10,10 +18,17 @@ import {
   CustomFieldDef,
   EffectSegment,
   EffectTemplate,
+  EnemyIntent,
+  EnemyItem,
+  EventChoice,
+  EventStage,
+  GameEvent,
   KeywordDef,
   ProjectData,
   RarityDef,
+  RelicItem,
   renderSegmentsText,
+  StudioModule,
 } from '../types/card';
 import {
   convertLegacyToProject,
@@ -45,11 +60,18 @@ function loadInitialTheme(): ThemeId {
   return 'rose';
 }
 
+export type EventGeneratorPreset =
+  | 'single-trade'
+  | 'chain-2'
+  | 'chain-3'
+  | 'elite-ambush';
+
 interface CardForgeState {
   project: ProjectData;
   hydrated: boolean;
   saveStatus: SaveStatus;
   lastSavedAt: number | null;
+  activeModule: StudioModule;
   selectedCardId: string | null;
   theme: ThemeId;
   viewMode: ViewMode;
@@ -73,6 +95,7 @@ interface CardForgeState {
 
   // Lifecycle
   hydrate: () => Promise<void>;
+  setActiveModule: (mod: StudioModule) => void;
   setTheme: (theme: ThemeId) => void;
   setViewMode: (mode: ViewMode) => void;
   setGridCols: (cols: GridCols) => void;
@@ -152,6 +175,53 @@ interface CardForgeState {
     patch: Partial<CardElementLayout>
   ) => void;
   resetLayout: () => void;
+
+  // Module 2: Events
+  addEvent: () => string;
+  generateEventFromPreset: (preset: EventGeneratorPreset) => string;
+  duplicateEvent: (id: string) => string | null;
+  updateEvent: (id: string, patch: Partial<GameEvent>) => void;
+  deleteEvent: (id: string) => void;
+  addEventStage: (eventId: string) => void;
+  updateEventStage: (
+    eventId: string,
+    stageId: string,
+    patch: Partial<EventStage>
+  ) => void;
+  deleteEventStage: (eventId: string, stageId: string) => void;
+  addEventChoice: (eventId: string, stageId: string) => void;
+  updateEventChoice: (
+    eventId: string,
+    stageId: string,
+    choiceId: string,
+    patch: Partial<EventChoice>
+  ) => void;
+  deleteEventChoice: (eventId: string, stageId: string, choiceId: string) => void;
+
+  // Module 3: Backpack Items
+  addBackpackItem: () => string;
+  duplicateBackpackItem: (id: string) => string | null;
+  updateBackpackItem: (id: string, patch: Partial<BackpackItem>) => void;
+  deleteBackpackItem: (id: string) => void;
+
+  // Module 4: Enemies
+  addEnemy: () => string;
+  duplicateEnemy: (id: string) => string | null;
+  updateEnemy: (id: string, patch: Partial<EnemyItem>) => void;
+  deleteEnemy: (id: string) => void;
+  addEnemyIntent: (enemyId: string) => void;
+  updateEnemyIntent: (
+    enemyId: string,
+    intentId: string,
+    patch: Partial<EnemyIntent>
+  ) => void;
+  deleteEnemyIntent: (enemyId: string, intentId: string) => void;
+
+  // Module 5: Relics
+  addRelic: () => string;
+  duplicateRelic: (id: string) => string | null;
+  updateRelic: (id: string, patch: Partial<RelicItem>) => void;
+  deleteRelic: (id: string) => void;
 }
 
 const uid = (prefix: string) =>
@@ -235,6 +305,7 @@ export const useCardStore = create<CardForgeState>((set, get) => {
     hydrated: false,
     saveStatus: 'loading',
     lastSavedAt: null,
+    activeModule: 'cards',
     selectedCardId: initial.cards[0]?.id ?? null,
     theme: loadInitialTheme(),
     viewMode: 'grid',
@@ -255,6 +326,7 @@ export const useCardStore = create<CardForgeState>((set, get) => {
     hydrate: async () => {
       const saved = await loadProjectFromDB();
       if (saved && saved.cards) {
+        const now = Date.now();
         const mergedLayout = { ...structuredClone(DEFAULT_LAYOUT), ...saved.layout };
         const mergedProject: ProjectData = {
           ...createInitialProject(),
@@ -262,6 +334,18 @@ export const useCardStore = create<CardForgeState>((set, get) => {
           forms: saved.forms?.length ? saved.forms : ['标准', '强化'],
           layout: mergedLayout,
           customFieldDefs: saved.customFieldDefs ?? [],
+          events: Array.isArray(saved.events)
+            ? saved.events
+            : createDefaultEvents(now),
+          backpackItems: Array.isArray(saved.backpackItems)
+            ? saved.backpackItems
+            : createDefaultBackpackItems(now),
+          enemies: Array.isArray(saved.enemies)
+            ? saved.enemies
+            : createDefaultEnemies(now),
+          relics: Array.isArray(saved.relics)
+            ? saved.relics
+            : createDefaultRelics(now),
         };
         set({
           project: mergedProject,
@@ -282,6 +366,8 @@ export const useCardStore = create<CardForgeState>((set, get) => {
         });
       }
     },
+
+    setActiveModule: (activeModule) => set({ activeModule }),
 
     setTheme: (theme) => {
       try {
@@ -876,6 +962,668 @@ export const useCardStore = create<CardForgeState>((set, get) => {
       mutateProject((p) => ({
         ...p,
         layout: structuredClone(DEFAULT_LAYOUT),
+      })),
+
+    /* ================= Module 2: Events ================= */
+    addEvent: () => {
+      const id = uid('evt');
+      const now = Date.now();
+      const stageId = uid('stg');
+      const next: GameEvent = {
+        id,
+        title: '新奇遇事件',
+        category: 'single',
+        act: '第一章',
+        background: '',
+        tags: ['奇遇'],
+        stages: [
+          {
+            id: stageId,
+            title: 'Step 1：遭遇',
+            triggerCondition: '',
+            description: '',
+            choices: [
+              {
+                id: uid('ch'),
+                label: '接受提议',
+                cost: '',
+                reward: '',
+                outcomeType: 'reward',
+              },
+              {
+                id: uid('ch'),
+                label: '离开',
+                outcomeType: 'leave',
+              },
+            ],
+          },
+        ],
+        createdAt: now,
+        updatedAt: now,
+      };
+      mutateProject((p) => ({ ...p, events: [next, ...p.events] }));
+      return id;
+    },
+
+    generateEventFromPreset: (preset) => {
+      const id = uid('evt');
+      const now = Date.now();
+      let generated: GameEvent;
+
+      if (preset === 'single-trade') {
+        generated = {
+          id,
+          title: '神秘商人的等价交换',
+          category: 'single',
+          act: '第一章',
+          background: '旅途中遇到带着诡异面具的商人，提出以代价换取高品级奖励。',
+          tags: ['交易', '高风险'],
+          stages: [
+            {
+              id: uid('stg'),
+              title: 'Step 1：代价抉择',
+              triggerCondition: '奇遇节点',
+              description: '商人摊开三件包裹，等待你的选择。',
+              choices: [
+                {
+                  id: uid('ch'),
+                  label: '献祭交易',
+                  condition: '生命 > 12',
+                  cost: '失去 12 生命或指定道具',
+                  reward: '获得 1 件稀有遗物',
+                  outcomeType: 'reward',
+                },
+                {
+                  id: uid('ch'),
+                  label: '强行抢夺',
+                  cost: '进入精英战斗',
+                  reward: '普通战利品（低于交易品级）',
+                  outcomeType: 'battle',
+                },
+                {
+                  id: uid('ch'),
+                  label: '和平离开',
+                  reward: '无事发生',
+                  outcomeType: 'leave',
+                },
+              ],
+            },
+          ],
+          createdAt: now,
+          updatedAt: now,
+        };
+      } else if (preset === 'chain-2') {
+        const stg1 = uid('stg');
+        const stg2 = uid('stg');
+        generated = {
+          id,
+          title: '两阶段因果奇遇',
+          category: 'chain',
+          act: '第一章',
+          background: '前期抉择（援助/掠夺）将决定后续重逢的敌对或恩赐结局。',
+          tags: ['连锁', '因果'],
+          stages: [
+            {
+              id: stg1,
+              title: 'Step 1：初次抉择',
+              triggerCondition: '前中期奇遇',
+              description: '面对落难或沉睡的神秘存在，你决定如何行动？',
+              choices: [
+                {
+                  id: uid('ch'),
+                  label: '掠夺资源',
+                  cost: '记录敌对标记',
+                  reward: '立刻获得阶段性战利品',
+                  outcomeType: 'next_stage',
+                  nextStageId: stg2,
+                  flagSet: 'route=hostile',
+                },
+                {
+                  id: uid('ch'),
+                  label: '克制 / 援助',
+                  condition: '投入适度物资',
+                  cost: '无即时收益',
+                  reward: '保留和平重逢可能',
+                  outcomeType: 'next_stage',
+                  nextStageId: stg2,
+                  flagSet: 'route=peaceful',
+                },
+                {
+                  id: uid('ch'),
+                  label: '直接离开',
+                  reward: '事件线结束',
+                  outcomeType: 'branch_end',
+                },
+              ],
+            },
+            {
+              id: stg2,
+              title: 'Step 2：命运回响',
+              triggerCondition: '根据 Step 1 标记进入对应分支',
+              description: '在后续区域再次相遇，对方记住了你当初的所作所为。',
+              choices: [
+                {
+                  id: uid('ch'),
+                  label: '敌对线：爆发首领战',
+                  condition: 'route=hostile',
+                  reward: '获胜获得永久战斗状态',
+                  outcomeType: 'battle',
+                },
+                {
+                  id: uid('ch'),
+                  label: '和平线：获得恩赐',
+                  condition: 'route=peaceful',
+                  reward: '直接获赠高品级遗物或全局增益',
+                  outcomeType: 'reward',
+                },
+              ],
+            },
+          ],
+          createdAt: now,
+          updatedAt: now,
+        };
+      } else if (preset === 'chain-3') {
+        const s1 = uid('stg');
+        const s2 = uid('stg');
+        const s3 = uid('stg');
+        generated = {
+          id,
+          title: '三阶段终极神迹线',
+          category: 'chain',
+          act: '全章节',
+          background: '多次抵挡世俗诱惑并付出代价，最终收获神话级神器卡牌或遗物。',
+          tags: ['多阶段', '终极奖励'],
+          stages: [
+            {
+              id: s1,
+              title: 'Step 1：线索与诱惑',
+              triggerCondition: '第一章开启',
+              description: '发现通往传说秘宝的线索，面前摆着唾手可得的金币。',
+              choices: [
+                {
+                  id: uid('ch'),
+                  label: '拿走金币',
+                  reward: '获得 120 金币（事件线关闭）',
+                  outcomeType: 'branch_end',
+                },
+                {
+                  id: uid('ch'),
+                  label: '放弃财宝继续追寻',
+                  reward: '推进至 Step 2',
+                  outcomeType: 'next_stage',
+                  nextStageId: s2,
+                  flagSet: 'quest=phase2',
+                },
+              ],
+            },
+            {
+              id: s2,
+              title: 'Step 2：真伪试炼',
+              triggerCondition: '持有阶段线索',
+              description: '找到一件赝品遗物，摧毁它才能定位真正的秘宝所在。',
+              choices: [
+                {
+                  id: uid('ch'),
+                  label: '保留赝品使用',
+                  reward: '保留普通级道具，事件结束',
+                  outcomeType: 'branch_end',
+                },
+                {
+                  id: uid('ch'),
+                  label: '摧毁定位',
+                  cost: '承受精神/生命代价',
+                  reward: '解锁终章节点',
+                  outcomeType: 'next_stage',
+                  nextStageId: s3,
+                  flagSet: 'quest=final',
+                },
+              ],
+            },
+            {
+              id: s3,
+              title: 'Step 3：终焉收获',
+              triggerCondition: 'quest=final',
+              description: '击败同行竞争者后，真正的神器就在眼前。',
+              choices: [
+                {
+                  id: uid('ch'),
+                  label: '迎战并夺取神器',
+                  cost: '首领级战斗 + 巨额代价',
+                  reward: '获得神话级专属卡牌 / 遗物',
+                  outcomeType: 'battle',
+                },
+              ],
+            },
+          ],
+          createdAt: now,
+          updatedAt: now,
+        };
+      } else {
+        generated = {
+          id,
+          title: '迷雾精英遭遇',
+          category: 'single',
+          act: '第二章',
+          background: '迷雾中突然浮现的强敌，可选择绕行保命或正面迎战夺取稀有素材。',
+          tags: ['战斗', '素材'],
+          stages: [
+            {
+              id: uid('stg'),
+              title: 'Step 1：正面遭遇',
+              triggerCondition: '探索事件',
+              description: '前方出现巡逻的强敌，是否迎战？',
+              choices: [
+                {
+                  id: uid('ch'),
+                  label: '绕行避开',
+                  reward: '获得短期临时增益 Buff，无战利品',
+                  outcomeType: 'leave',
+                },
+                {
+                  id: uid('ch'),
+                  label: '正面迎战',
+                  cost: '强制进入战斗',
+                  reward: '常规战利品 + 专属加工素材',
+                  outcomeType: 'battle',
+                },
+              ],
+            },
+          ],
+          createdAt: now,
+          updatedAt: now,
+        };
+      }
+
+      mutateProject((p) => ({ ...p, events: [generated, ...p.events] }));
+      return id;
+    },
+
+    duplicateEvent: (id) => {
+      const src = get().project.events.find((e) => e.id === id);
+      if (!src) return null;
+      const newId = uid('evt');
+      const now = Date.now();
+      const copy: GameEvent = {
+        ...structuredClone(src),
+        id: newId,
+        title: `${src.title} 副本`,
+        createdAt: now,
+        updatedAt: now,
+      };
+      mutateProject((p) => ({ ...p, events: [copy, ...p.events] }));
+      return newId;
+    },
+
+    updateEvent: (id, patch) =>
+      mutateProject((p) => ({
+        ...p,
+        events: p.events.map((e) =>
+          e.id === id ? { ...e, ...patch, updatedAt: Date.now() } : e
+        ),
+      })),
+
+    deleteEvent: (id) =>
+      mutateProject((p) => ({
+        ...p,
+        events: p.events.filter((e) => e.id !== id),
+      })),
+
+    addEventStage: (eventId) =>
+      mutateProject((p) => ({
+        ...p,
+        events: p.events.map((e) => {
+          if (e.id !== eventId) return e;
+          const idx = e.stages.length + 1;
+          const newStage: EventStage = {
+            id: uid('stg'),
+            title: `Step ${idx}：新阶段`,
+            triggerCondition: '',
+            description: '',
+            choices: [
+              {
+                id: uid('ch'),
+                label: '选项一',
+                outcomeType: 'reward',
+              },
+            ],
+          };
+          return {
+            ...e,
+            category: e.stages.length >= 1 ? 'chain' : e.category,
+            stages: [...e.stages, newStage],
+            updatedAt: Date.now(),
+          };
+        }),
+      })),
+
+    updateEventStage: (eventId, stageId, patch) =>
+      mutateProject((p) => ({
+        ...p,
+        events: p.events.map((e) =>
+          e.id === eventId
+            ? {
+                ...e,
+                stages: e.stages.map((s) =>
+                  s.id === stageId ? { ...s, ...patch } : s
+                ),
+                updatedAt: Date.now(),
+              }
+            : e
+        ),
+      })),
+
+    deleteEventStage: (eventId, stageId) =>
+      mutateProject((p) => ({
+        ...p,
+        events: p.events.map((e) =>
+          e.id === eventId && e.stages.length > 1
+            ? {
+                ...e,
+                stages: e.stages.filter((s) => s.id !== stageId),
+                updatedAt: Date.now(),
+              }
+            : e
+        ),
+      })),
+
+    addEventChoice: (eventId, stageId) =>
+      mutateProject((p) => ({
+        ...p,
+        events: p.events.map((e) =>
+          e.id === eventId
+            ? {
+                ...e,
+                stages: e.stages.map((s) =>
+                  s.id === stageId
+                    ? {
+                        ...s,
+                        choices: [
+                          ...s.choices,
+                          {
+                            id: uid('ch'),
+                            label: '新选项',
+                            outcomeType: 'reward',
+                          },
+                        ],
+                      }
+                    : s
+                ),
+                updatedAt: Date.now(),
+              }
+            : e
+        ),
+      })),
+
+    updateEventChoice: (eventId, stageId, choiceId, patch) =>
+      mutateProject((p) => ({
+        ...p,
+        events: p.events.map((e) =>
+          e.id === eventId
+            ? {
+                ...e,
+                stages: e.stages.map((s) =>
+                  s.id === stageId
+                    ? {
+                        ...s,
+                        choices: s.choices.map((c) =>
+                          c.id === choiceId ? { ...c, ...patch } : c
+                        ),
+                      }
+                    : s
+                ),
+                updatedAt: Date.now(),
+              }
+            : e
+        ),
+      })),
+
+    deleteEventChoice: (eventId, stageId, choiceId) =>
+      mutateProject((p) => ({
+        ...p,
+        events: p.events.map((e) =>
+          e.id === eventId
+            ? {
+                ...e,
+                stages: e.stages.map((s) =>
+                  s.id === stageId
+                    ? {
+                        ...s,
+                        choices: s.choices.filter((c) => c.id !== choiceId),
+                      }
+                    : s
+                ),
+                updatedAt: Date.now(),
+              }
+            : e
+        ),
+      })),
+
+    /* ================= Module 3: Backpack Items ================= */
+    addBackpackItem: () => {
+      const id = uid('bp');
+      const now = Date.now();
+      const item: BackpackItem = {
+        id,
+        name: '未命名道具',
+        category: 'equipment',
+        rarityId: get().project.rarities[0]?.id ?? 'common',
+        shape: [
+          [1, 1],
+          [1, 0],
+        ],
+        color: '#f472b6',
+        effectText: '',
+        description: '',
+        stackable: false,
+        maxStack: 1,
+        price: 50,
+        tags: [],
+        createdAt: now,
+        updatedAt: now,
+      };
+      mutateProject((p) => ({
+        ...p,
+        backpackItems: [item, ...p.backpackItems],
+      }));
+      return id;
+    },
+
+    duplicateBackpackItem: (id) => {
+      const src = get().project.backpackItems.find((i) => i.id === id);
+      if (!src) return null;
+      const newId = uid('bp');
+      const now = Date.now();
+      const copy: BackpackItem = {
+        ...structuredClone(src),
+        id: newId,
+        name: `${src.name} 副本`,
+        createdAt: now,
+        updatedAt: now,
+      };
+      mutateProject((p) => ({
+        ...p,
+        backpackItems: [copy, ...p.backpackItems],
+      }));
+      return newId;
+    },
+
+    updateBackpackItem: (id, patch) =>
+      mutateProject((p) => ({
+        ...p,
+        backpackItems: p.backpackItems.map((i) =>
+          i.id === id ? { ...i, ...patch, updatedAt: Date.now() } : i
+        ),
+      })),
+
+    deleteBackpackItem: (id) =>
+      mutateProject((p) => ({
+        ...p,
+        backpackItems: p.backpackItems.filter((i) => i.id !== id),
+      })),
+
+    /* ================= Module 4: Enemies ================= */
+    addEnemy: () => {
+      const id = uid('enemy');
+      const now = Date.now();
+      const enemy: EnemyItem = {
+        id,
+        name: '未命名敌人',
+        tier: 'normal',
+        act: '第一章',
+        hpMin: 40,
+        hpMax: 48,
+        passives: '',
+        intents: [
+          {
+            id: uid('int'),
+            name: '普通攻击',
+            type: 'attack',
+            value: 8,
+            hits: 1,
+            description: '造成 8 点伤害。',
+          },
+        ],
+        drops: '',
+        tags: [],
+        createdAt: now,
+        updatedAt: now,
+      };
+      mutateProject((p) => ({ ...p, enemies: [enemy, ...p.enemies] }));
+      return id;
+    },
+
+    duplicateEnemy: (id) => {
+      const src = get().project.enemies.find((e) => e.id === id);
+      if (!src) return null;
+      const newId = uid('enemy');
+      const now = Date.now();
+      const copy: EnemyItem = {
+        ...structuredClone(src),
+        id: newId,
+        name: `${src.name} 副本`,
+        createdAt: now,
+        updatedAt: now,
+      };
+      mutateProject((p) => ({ ...p, enemies: [copy, ...p.enemies] }));
+      return newId;
+    },
+
+    updateEnemy: (id, patch) =>
+      mutateProject((p) => ({
+        ...p,
+        enemies: p.enemies.map((e) =>
+          e.id === id ? { ...e, ...patch, updatedAt: Date.now() } : e
+        ),
+      })),
+
+    deleteEnemy: (id) =>
+      mutateProject((p) => ({
+        ...p,
+        enemies: p.enemies.filter((e) => e.id !== id),
+      })),
+
+    addEnemyIntent: (enemyId) =>
+      mutateProject((p) => ({
+        ...p,
+        enemies: p.enemies.map((e) =>
+          e.id === enemyId
+            ? {
+                ...e,
+                intents: [
+                  ...e.intents,
+                  {
+                    id: uid('int'),
+                    name: '新意图',
+                    type: 'attack',
+                    value: 10,
+                    hits: 1,
+                    description: '',
+                  },
+                ],
+                updatedAt: Date.now(),
+              }
+            : e
+        ),
+      })),
+
+    updateEnemyIntent: (enemyId, intentId, patch) =>
+      mutateProject((p) => ({
+        ...p,
+        enemies: p.enemies.map((e) =>
+          e.id === enemyId
+            ? {
+                ...e,
+                intents: e.intents.map((i) =>
+                  i.id === intentId ? { ...i, ...patch } : i
+                ),
+                updatedAt: Date.now(),
+              }
+            : e
+        ),
+      })),
+
+    deleteEnemyIntent: (enemyId, intentId) =>
+      mutateProject((p) => ({
+        ...p,
+        enemies: p.enemies.map((e) =>
+          e.id === enemyId
+            ? {
+                ...e,
+                intents: e.intents.filter((i) => i.id !== intentId),
+                updatedAt: Date.now(),
+              }
+            : e
+        ),
+      })),
+
+    /* ================= Module 5: Relics ================= */
+    addRelic: () => {
+      const id = uid('rel');
+      const now = Date.now();
+      const relic: RelicItem = {
+        id,
+        name: '未命名遗物',
+        tier: 'common',
+        rgb: { r: 56, g: 189, b: 248 },
+        trigger: '战斗开始',
+        effect: '',
+        flavor: '',
+        tags: [],
+        createdAt: now,
+        updatedAt: now,
+      };
+      mutateProject((p) => ({ ...p, relics: [relic, ...p.relics] }));
+      return id;
+    },
+
+    duplicateRelic: (id) => {
+      const src = get().project.relics.find((r) => r.id === id);
+      if (!src) return null;
+      const newId = uid('rel');
+      const now = Date.now();
+      const copy: RelicItem = {
+        ...structuredClone(src),
+        id: newId,
+        name: `${src.name} 副本`,
+        createdAt: now,
+        updatedAt: now,
+      };
+      mutateProject((p) => ({ ...p, relics: [copy, ...p.relics] }));
+      return newId;
+    },
+
+    updateRelic: (id, patch) =>
+      mutateProject((p) => ({
+        ...p,
+        relics: p.relics.map((r) =>
+          r.id === id ? { ...r, ...patch, updatedAt: Date.now() } : r
+        ),
+      })),
+
+    deleteRelic: (id) =>
+      mutateProject((p) => ({
+        ...p,
+        relics: p.relics.filter((r) => r.id !== id),
       })),
   };
 });

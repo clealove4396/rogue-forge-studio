@@ -207,10 +207,14 @@ export function convertLegacyToProject(
   });
 
   return {
-    version: 1,
+    version: 2,
     projectName: base.projectName || '导入的卡牌项目',
     forms,
     cards,
+    events: base.events ?? [],
+    backpackItems: base.backpackItems ?? [],
+    enemies: base.enemies ?? [],
+    relics: base.relics ?? [],
     classes: Array.from(classByName.values()),
     rarities: Array.from(rarityByName.values()),
     keywords: keywords.length > 0 ? keywords : base.keywords,
