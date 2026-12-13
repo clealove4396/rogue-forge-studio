@@ -36,6 +36,12 @@ export const ExportModal: React.FC<ExportModalProps> = ({
   const [busyText, setBusyText] = useState<string | null>(null);
 
   const targetCards = scope === 'filtered' ? filteredCards : project.cards;
+  const hasAnyData =
+    targetCards.length > 0 ||
+    project.events.length > 0 ||
+    project.backpackItems.length > 0 ||
+    project.enemies.length > 0 ||
+    project.relics.length > 0;
 
   const runAsync = async (label: string, fn: () => Promise<void>) => {
     setBusyText(label);
@@ -77,7 +83,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
 
             <div className="p-5 space-y-4">
               {/* Scope selector */}
-              <div className="flex items-center justify-between p-3 rounded-2xl bg-white/45 dark:bg-white/8 border border-white/25 text-xs">
+              <div className="flex items-center justify-between p-3 rounded-2xl bg-white/[0.06] border border-[var(--cf-border)] text-xs">
                 <span className="font-medium">导出范围</span>
                 <div className="flex items-center gap-2">
                   <label className="inline-flex items-center gap-1.5 cursor-pointer">
@@ -102,7 +108,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
               {/* Data formats grid */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                 <button
-                  disabled={!!busyText || targetCards.length === 0}
+                  disabled={!!busyText || !hasAnyData}
                   onClick={() => exportProjectMarkdown(project, targetCards)}
                   className="p-3.5 rounded-2xl bg-white/[0.06] hover:bg-pink-400/14 border border-pink-200/15 text-left flex items-start gap-3 cursor-pointer transition-all disabled:opacity-45"
                 >
@@ -110,13 +116,13 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                   <div>
                     <div className="text-xs font-bold">Markdown (.md)</div>
                     <div className="text-[11px] opacity-65 mt-0.5">
-                      总览表格 + 多形态详情 + 关键词词典
+                      总览表格 + 事件 / 背包 / 敌人 / 遗物
                     </div>
                   </div>
                 </button>
 
                 <button
-                  disabled={!!busyText || targetCards.length === 0}
+                  disabled={!!busyText || !hasAnyData}
                   onClick={() =>
                     runAsync('正在生成 Excel (.xlsx)...', () =>
                       exportProjectExcel(project, targetCards)
@@ -128,15 +134,15 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                   <div>
                     <div className="text-xs font-bold">Excel 表格 (.xlsx)</div>
                     <div className="text-[11px] opacity-65 mt-0.5">
-                      独立数值列 + 品质列自动按 RGB 上色
+                      6 个工作表 + 卡牌品质自动按 RGB 上色
                     </div>
                   </div>
                 </button>
 
                 <button
-                  disabled={!!busyText || targetCards.length === 0}
+                  disabled={!!busyText || !hasAnyData}
                   onClick={() =>
-                    exportProjectJson(project, targetCards, 'native')
+                    exportProjectJson(project, project.cards, 'native')
                   }
                   className="p-3.5 rounded-2xl bg-white/[0.06] hover:bg-pink-400/14 border border-pink-200/15 text-left flex items-start gap-3 cursor-pointer transition-all disabled:opacity-45"
                 >

@@ -247,6 +247,18 @@ export const RelicsWorkspace: React.FC = () => {
                       <Paintbrush className="w-3 h-3" />
                       图标
                     </GlassButton>
+                    {selected.artDataUrl && (
+                      <GlassButton
+                        size="xs"
+                        variant="ghost"
+                        onClick={() =>
+                          updateRelic(selected.id, { artDataUrl: undefined })
+                        }
+                        title="清除图标"
+                      >
+                        清图
+                      </GlassButton>
+                    )}
                     <GlassButton
                       size="xs"
                       variant="ghost"

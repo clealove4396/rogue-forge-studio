@@ -331,6 +331,7 @@ export const useCardStore = create<CardForgeState>((set, get) => {
         const mergedProject: ProjectData = {
           ...createInitialProject(),
           ...saved,
+          version: 2,
           forms: saved.forms?.length ? saved.forms : ['标准', '强化'],
           layout: mergedLayout,
           customFieldDefs: saved.customFieldDefs ?? [],
@@ -356,7 +357,12 @@ export const useCardStore = create<CardForgeState>((set, get) => {
         });
       } else {
         const fresh = createInitialProject();
-        const savedAt = await saveProjectToDB(fresh);
+        let savedAt = Date.now();
+        try {
+          savedAt = await saveProjectToDB(fresh);
+        } catch (err) {
+          console.warn('[RogueForge] Initial persist failed:', err);
+        }
         set({
           project: fresh,
           hydrated: true,
@@ -431,14 +437,24 @@ export const useCardStore = create<CardForgeState>((set, get) => {
       }
 
       const data = raw as Partial<ProjectData>;
+      const base = createInitialProject();
       const mergedLayout = { ...structuredClone(DEFAULT_LAYOUT), ...(data.layout ?? {}) };
       const normalized: ProjectData = {
-        ...createInitialProject(),
+        ...base,
         ...data,
-        forms: data.forms?.length ? data.forms : ['标准', '强化'],
+        version: 2,
+        forms: Array.isArray(data.forms) && data.forms.length ? data.forms : ['标准', '强化'],
         layout: mergedLayout,
-        customFieldDefs: data.customFieldDefs ?? [],
+        classes: Array.isArray(data.classes) && data.classes.length ? data.classes : base.classes,
+        rarities: Array.isArray(data.rarities) && data.rarities.length ? data.rarities : base.rarities,
+        keywords: Array.isArray(data.keywords) ? data.keywords : base.keywords,
+        effectTemplates: Array.isArray(data.effectTemplates) && data.effectTemplates.length ? data.effectTemplates : base.effectTemplates,
+        customFieldDefs: Array.isArray(data.customFieldDefs) ? data.customFieldDefs : [],
         cards: Array.isArray(data.cards) ? data.cards : [],
+        events: Array.isArray(data.events) ? data.events : [],
+        backpackItems: Array.isArray(data.backpackItems) ? data.backpackItems : [],
+        enemies: Array.isArray(data.enemies) ? data.enemies : [],
+        relics: Array.isArray(data.relics) ? data.relics : [],
       };
       mutateProject(() => normalized);
       set({
@@ -892,6 +908,9 @@ export const useCardStore = create<CardForgeState>((set, get) => {
           cards: p.cards.map((card) =>
             card.rarityId === id ? { ...card, rarityId: fallbackId } : card
           ),
+          backpackItems: p.backpackItems.map((item) =>
+            item.rarityId === id ? { ...item, rarityId: fallbackId } : item
+          ),
         };
       }),
 
@@ -1319,7 +1338,16 @@ export const useCardStore = create<CardForgeState>((set, get) => {
           e.id === eventId && e.stages.length > 1
             ? {
                 ...e,
-                stages: e.stages.filter((s) => s.id !== stageId),
+                stages: e.stages
+                  .filter((s) => s.id !== stageId)
+                  .map((s) => ({
+                    ...s,
+                    choices: s.choices.map((c) =>
+                      c.nextStageId === stageId
+                        ? { ...c, nextStageId: undefined }
+                        : c
+                    ),
+                  })),
                 updatedAt: Date.now(),
               }
             : e
@@ -1520,6 +1548,15 @@ export const useCardStore = create<CardForgeState>((set, get) => {
       mutateProject((p) => ({
         ...p,
         enemies: p.enemies.filter((e) => e.id !== id),
+        events: p.events.map((evt) => ({
+          ...evt,
+          stages: evt.stages.map((s) => ({
+            ...s,
+            choices: s.choices.map((c) =>
+              c.battleEnemyId === id ? { ...c, battleEnemyId: undefined } : c
+            ),
+          })),
+        })),
       })),
 
     addEnemyIntent: (enemyId) =>

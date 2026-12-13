@@ -5,7 +5,6 @@ import {
   Paintbrush,
   Plus,
   Search,
-  Shield,
   Skull,
   Sparkles,
   Swords,
@@ -244,6 +243,18 @@ export const EnemiesWorkspace: React.FC = () => {
                       <Paintbrush className="w-3 h-3" />
                       立绘
                     </GlassButton>
+                    {selected.artDataUrl && (
+                      <GlassButton
+                        size="xs"
+                        variant="ghost"
+                        onClick={() =>
+                          updateEnemy(selected.id, { artDataUrl: undefined })
+                        }
+                        title="清除立绘"
+                      >
+                        清图
+                      </GlassButton>
+                    )}
                     <GlassButton
                       size="xs"
                       variant="ghost"

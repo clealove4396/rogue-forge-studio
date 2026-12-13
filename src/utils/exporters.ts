@@ -3,9 +3,13 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import ExcelJS from 'exceljs';
 import JSZip from 'jszip';
 import {
+  BackpackItemCategory,
   CardItem,
   countShapeCells,
+  EnemyTier,
+  IntentType,
   ProjectData,
+  RelicTier,
   renderCardDescription,
   renderSegmentsText,
   rgbToHex,
@@ -13,6 +17,45 @@ import {
 } from '../types/card';
 import { convertProjectToLegacy } from './legacyCompat';
 import { CARD_H, CARD_W, SvgCardCanvas } from '../components/SvgCardCanvas';
+
+const BP_CAT_CN: Record<BackpackItemCategory, string> = {
+  consumable: '消耗品',
+  weapon: '武器',
+  equipment: '装备',
+  material: '素材',
+  key: '关键道具',
+};
+
+const ENEMY_TIER_CN: Record<EnemyTier, string> = {
+  normal: '普通',
+  elite: '精英',
+  boss: '首领',
+};
+
+const INTENT_TYPE_CN: Record<IntentType, string> = {
+  attack: '攻击',
+  defend: '格挡',
+  buff: '强化',
+  debuff: '减益',
+  summon: '召唤',
+  special: '特殊',
+};
+
+const RELIC_TIER_CN: Record<RelicTier, string> = {
+  starter: '初始',
+  common: '普通',
+  uncommon: '罕见',
+  rare: '稀有',
+  boss: '首领',
+  event: '事件',
+  shop: '商店',
+};
+
+function mdCell(text: string | undefined): string {
+  return (text ?? '')
+    .replace(/\r?\n/g, '<br/>')
+    .replace(/\|/g, '\\|');
+}
 
 export function triggerDownload(blob: Blob, filename: string) {
   const url = URL.createObjectURL(blob);
@@ -127,11 +170,12 @@ export function exportProjectMarkdown(project: ProjectData, cards: CardItem[]) {
   }
 
   // Events
-  if (project.events.length > 0) {
+  const events = project.events ?? [];
+  if (events.length > 0) {
     lines.push('');
     lines.push('## 事件与奇遇');
     lines.push('');
-    for (const evt of project.events) {
+    for (const evt of events) {
       lines.push(`### ${evt.title}（${evt.category === 'chain' ? '多阶段连锁' : '单阶段'} · ${evt.act}）`);
       if (evt.background) lines.push(`> ${evt.background}`);
       for (const stg of evt.stages) {
@@ -151,29 +195,33 @@ export function exportProjectMarkdown(project: ProjectData, cards: CardItem[]) {
   }
 
   // Backpack Items
-  if (project.backpackItems.length > 0) {
+  const bpItems = project.backpackItems ?? [];
+  if (bpItems.length > 0) {
     lines.push('');
     lines.push('## 背包道具');
     lines.push('');
     lines.push('| 名称 | 分类 | 占格形状 | 格数 | 价格 | 效果 | 描述 |');
     lines.push('| --- | --- | --- | :---: | :---: | --- | --- |');
-    for (const item of project.backpackItems) {
+    for (const item of bpItems) {
       lines.push(
-        `| **${item.name}** | ${item.category} | \`${shapeToAscii(item.shape)}\` | ${countShapeCells(item.shape)} | ${item.price} | ${item.effectText.replace(/\|/g, '\\|')} | ${item.description.replace(/\|/g, '\\|')} |`
+        `| **${mdCell(item.name)}** | ${BP_CAT_CN[item.category] ?? item.category} | \`${shapeToAscii(item.shape)}\` | ${countShapeCells(item.shape)} | ${item.price} | ${mdCell(item.effectText)} | ${mdCell(item.description)} |`
       );
     }
   }
 
   // Enemies
-  if (project.enemies.length > 0) {
+  const enemies = project.enemies ?? [];
+  if (enemies.length > 0) {
     lines.push('');
     lines.push('## 敌人图鉴');
     lines.push('');
-    for (const en of project.enemies) {
-      lines.push(`### ${en.name}（${en.tier} · ${en.act} · HP ${en.hpMin}~${en.hpMax}）`);
+    for (const en of enemies) {
+      lines.push(`### ${en.name}（${ENEMY_TIER_CN[en.tier] ?? en.tier} · ${en.act} · HP ${en.hpMin}~${en.hpMax}）`);
       if (en.passives) lines.push(`- 被动：${en.passives}`);
       for (const intent of en.intents) {
-        lines.push(`- 意图 [${intent.name}] (${intent.type}${intent.value ? ` ${intent.value}` : ''}${intent.hits && intent.hits > 1 ? `×${intent.hits}` : ''})：${intent.description}`);
+        lines.push(
+          `- 意图 [${intent.name}] (${INTENT_TYPE_CN[intent.type] ?? intent.type}${intent.value ? ` ${intent.value}` : ''}${intent.hits && intent.hits > 1 ? `×${intent.hits}` : ''}${intent.patternNote ? ` · ${intent.patternNote}` : ''})：${intent.description}`
+        );
       }
       if (en.drops) lines.push(`- 掉落：${en.drops}`);
       lines.push('');
@@ -181,15 +229,16 @@ export function exportProjectMarkdown(project: ProjectData, cards: CardItem[]) {
   }
 
   // Relics
-  if (project.relics.length > 0) {
+  const relics = project.relics ?? [];
+  if (relics.length > 0) {
     lines.push('');
     lines.push('## 遗物图鉴');
     lines.push('');
     lines.push('| 名称 | 品质 | 触发时机 | 效果 | 风味文案 |');
     lines.push('| --- | --- | --- | --- | --- |');
-    for (const rel of project.relics) {
+    for (const rel of relics) {
       lines.push(
-        `| **${rel.name}** | ${rel.tier} | ${rel.trigger} | ${rel.effect.replace(/\|/g, '\\|')} | ${rel.flavor.replace(/\|/g, '\\|')} |`
+        `| **${mdCell(rel.name)}** | ${RELIC_TIER_CN[rel.tier] ?? rel.tier} | ${mdCell(rel.trigger)} | ${mdCell(rel.effect)} | ${mdCell(rel.flavor)} |`
       );
     }
   }
@@ -323,7 +372,8 @@ export async function exportProjectExcel(project: ProjectData, cards: CardItem[]
   }
 
   // Events Sheet
-  if (project.events.length > 0) {
+  const events = project.events ?? [];
+  if (events.length > 0) {
     const evtSheet = workbook.addWorksheet('事件与奇遇');
     evtSheet.columns = [
       { header: '事件标题', key: 'title', width: 20 },
@@ -339,27 +389,42 @@ export async function exportProjectExcel(project: ProjectData, cards: CardItem[]
     const h = evtSheet.getRow(1);
     h.font = { bold: true, color: { argb: 'FFFFFFFF' } };
     h.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF0F172A' } };
-    for (const evt of project.events) {
+    for (const evt of events) {
       for (const stg of evt.stages) {
-        for (const ch of stg.choices) {
+        if (stg.choices.length === 0) {
           evtSheet.addRow({
             title: evt.title,
             category: evt.category === 'chain' ? '多阶段连锁' : '单阶段',
             act: evt.act,
             stage: stg.title,
-            choice: ch.label,
-            condition: ch.condition ?? '',
-            cost: ch.cost ?? '',
-            reward: ch.reward ?? '',
-            flag: ch.flagSet ?? '',
+            choice: '（无选项）',
+            condition: stg.triggerCondition ?? '',
+            cost: '',
+            reward: stg.description,
+            flag: '',
           });
+        } else {
+          for (const ch of stg.choices) {
+            evtSheet.addRow({
+              title: evt.title,
+              category: evt.category === 'chain' ? '多阶段连锁' : '单阶段',
+              act: evt.act,
+              stage: stg.title,
+              choice: ch.label,
+              condition: ch.condition ?? '',
+              cost: ch.cost ?? '',
+              reward: ch.reward ?? '',
+              flag: ch.flagSet ?? '',
+            });
+          }
         }
       }
     }
   }
 
   // Backpack Items Sheet
-  if (project.backpackItems.length > 0) {
+  const bpItems = project.backpackItems ?? [];
+  if (bpItems.length > 0) {
     const bpSheet = workbook.addWorksheet('背包道具');
     bpSheet.columns = [
       { header: '名称', key: 'name', width: 18 },
@@ -373,10 +438,10 @@ export async function exportProjectExcel(project: ProjectData, cards: CardItem[]
     const h = bpSheet.getRow(1);
     h.font = { bold: true, color: { argb: 'FFFFFFFF' } };
     h.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF0F172A' } };
-    for (const item of project.backpackItems) {
+    for (const item of bpItems) {
       bpSheet.addRow({
         name: item.name,
-        category: item.category,
+        category: BP_CAT_CN[item.category] ?? item.category,
         shape: shapeToAscii(item.shape),
         cells: countShapeCells(item.shape),
         price: item.price,
@@ -387,7 +452,8 @@ export async function exportProjectExcel(project: ProjectData, cards: CardItem[]
   }
 
   // Enemies Sheet
-  if (project.enemies.length > 0) {
+  const enemies = project.enemies ?? [];
+  if (enemies.length > 0) {
     const enSheet = workbook.addWorksheet('敌人图鉴');
     enSheet.columns = [
       { header: '名称', key: 'name', width: 18 },
@@ -395,21 +461,24 @@ export async function exportProjectExcel(project: ProjectData, cards: CardItem[]
       { header: '章节', key: 'act', width: 12 },
       { header: '血量范围', key: 'hp', width: 14 },
       { header: '被动特性', key: 'passives', width: 32 },
-      { header: '意图行动序列', key: 'intents', width: 46 },
+      { header: '意图行动序列', key: 'intents', width: 48 },
       { header: '掉落', key: 'drops', width: 26 },
     ];
     const h = enSheet.getRow(1);
     h.font = { bold: true, color: { argb: 'FFFFFFFF' } };
     h.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF0F172A' } };
-    for (const en of project.enemies) {
+    for (const en of enemies) {
       enSheet.addRow({
         name: en.name,
-        tier: en.tier,
+        tier: ENEMY_TIER_CN[en.tier] ?? en.tier,
         act: en.act,
         hp: `${en.hpMin}~${en.hpMax}`,
         passives: en.passives,
         intents: en.intents
-          .map((i) => `[${i.name}] ${i.type}${i.value ? ` ${i.value}` : ''} - ${i.description}`)
+          .map(
+            (i) =>
+              `[${i.name}] ${INTENT_TYPE_CN[i.type] ?? i.type}${i.value ? ` ${i.value}` : ''}${i.hits && i.hits > 1 ? `×${i.hits}` : ''}${i.patternNote ? ` (${i.patternNote})` : ''} - ${i.description}`
+          )
           .join('\n'),
         drops: en.drops,
       });
@@ -417,7 +486,8 @@ export async function exportProjectExcel(project: ProjectData, cards: CardItem[]
   }
 
   // Relics Sheet
-  if (project.relics.length > 0) {
+  const relics = project.relics ?? [];
+  if (relics.length > 0) {
     const relSheet = workbook.addWorksheet('遗物图鉴');
     relSheet.columns = [
       { header: '名称', key: 'name', width: 18 },
@@ -429,10 +499,10 @@ export async function exportProjectExcel(project: ProjectData, cards: CardItem[]
     const h = relSheet.getRow(1);
     h.font = { bold: true, color: { argb: 'FFFFFFFF' } };
     h.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF0F172A' } };
-    for (const rel of project.relics) {
+    for (const rel of relics) {
       relSheet.addRow({
         name: rel.name,
-        tier: rel.tier,
+        tier: RELIC_TIER_CN[rel.tier] ?? rel.tier,
         trigger: rel.trigger,
         effect: rel.effect,
         flavor: rel.flavor,

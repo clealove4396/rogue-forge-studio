@@ -278,6 +278,18 @@ export const EventsWorkspace: React.FC = () => {
                       <Paintbrush className="w-3 h-3" />
                       插图
                     </GlassButton>
+                    {selected.artDataUrl && (
+                      <GlassButton
+                        size="xs"
+                        variant="ghost"
+                        onClick={() =>
+                          updateEvent(selected.id, { artDataUrl: undefined })
+                        }
+                        title="清除插图"
+                      >
+                        清图
+                      </GlassButton>
+                    )}
                     <GlassButton
                       size="xs"
                       variant="ghost"
@@ -565,6 +577,28 @@ export const EventsWorkspace: React.FC = () => {
                                       </option>
                                     ))}
                                   </select>
+                                ) : ch.outcomeType === 'next_stage' ? (
+                                  <select
+                                    value={ch.nextStageId ?? ''}
+                                    onChange={(e) =>
+                                      updateEventChoice(
+                                        selected.id,
+                                        stage.id,
+                                        ch.id,
+                                        { nextStageId: e.target.value }
+                                      )
+                                    }
+                                    className="liquid-input px-2 py-1 text-[11px] rounded-lg cursor-pointer"
+                                  >
+                                    <option value="">跳转目标阶段（可选）</option>
+                                    {selected.stages
+                                      .filter((s) => s.id !== stage.id)
+                                      .map((s) => (
+                                        <option key={s.id} value={s.id}>
+                                          → {s.title}
+                                        </option>
+                                      ))}
+                                  </select>
                                 ) : (
                                   <input
                                     value={ch.flagSet ?? ''}
@@ -581,6 +615,21 @@ export const EventsWorkspace: React.FC = () => {
                                   />
                                 )}
                               </div>
+                              {ch.outcomeType === 'next_stage' && (
+                                <input
+                                  value={ch.flagSet ?? ''}
+                                  onChange={(e) =>
+                                    updateEventChoice(
+                                      selected.id,
+                                      stage.id,
+                                      ch.id,
+                                      { flagSet: e.target.value }
+                                    )
+                                  }
+                                  placeholder="附带路线标记（可选，如：route=peaceful）"
+                                  className="liquid-input w-full px-2 py-1 text-[11px] rounded-lg"
+                                />
+                              )}
                             </div>
                           ))}
                         </div>

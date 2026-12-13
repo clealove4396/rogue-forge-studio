@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import {
   Copy,
@@ -13,7 +13,6 @@ import { useCardStore } from '../store/useCardStore';
 import {
   BackpackItemCategory,
   countShapeCells,
-  rgbaToCss,
   rgbToCss,
   rotateShapeMatrix,
   trimShapeMatrix,
@@ -71,6 +70,9 @@ export const BackpackWorkspace: React.FC = () => {
   const [catFilter, setCatFilter] = useState<'all' | BackpackItemCategory>('all');
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [sketchOpen, setSketchOpen] = useState(false);
+  const [draftGrid, setDraftGrid] = useState<number[][]>(() =>
+    toEditorGrid([[1]])
+  );
 
   const rarityMap = useMemo(
     () => new Map(project.rarities.map((r) => [r.id, r])),
@@ -97,11 +99,27 @@ export const BackpackWorkspace: React.FC = () => {
     [project.backpackItems, selectedId]
   );
 
+  useEffect(() => {
+    if (selected) {
+      setDraftGrid(toEditorGrid(selected.shape));
+    }
+    // Sync draftGrid only when switching selected item so painting cells never jumps
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selected?.id]);
+
   const toggleEditorCell = (r: number, c: number) => {
     if (!selected) return;
-    const grid = toEditorGrid(selected.shape);
-    grid[r][c] = grid[r][c] ? 0 : 1;
-    updateBackpackItem(selected.id, { shape: trimShapeMatrix(grid) });
+    const nextGrid = draftGrid.map((row) => [...row]);
+    nextGrid[r][c] = nextGrid[r][c] ? 0 : 1;
+    setDraftGrid(nextGrid);
+    updateBackpackItem(selected.id, { shape: trimShapeMatrix(nextGrid) });
+  };
+
+  const applyShape = (matrix: number[][]) => {
+    if (!selected) return;
+    const trimmed = trimShapeMatrix(matrix);
+    setDraftGrid(toEditorGrid(trimmed));
+    updateBackpackItem(selected.id, { shape: trimmed });
   };
 
   return (
@@ -292,6 +310,18 @@ export const BackpackWorkspace: React.FC = () => {
                       <Paintbrush className="w-3 h-3" />
                       画板
                     </GlassButton>
+                    {selected.artDataUrl && (
+                      <GlassButton
+                        size="xs"
+                        variant="ghost"
+                        onClick={() =>
+                          updateBackpackItem(selected.id, { artDataUrl: undefined })
+                        }
+                        title="清除插图"
+                      >
+                        清图
+                      </GlassButton>
+                    )}
                     <GlassButton
                       size="xs"
                       variant="ghost"
@@ -344,9 +374,7 @@ export const BackpackWorkspace: React.FC = () => {
                       <GlassButton
                         size="xs"
                         onClick={() =>
-                          updateBackpackItem(selected.id, {
-                            shape: rotateShapeMatrix(selected.shape),
-                          })
+                          applyShape(rotateShapeMatrix(selected.shape))
                         }
                       >
                         <RotateCw className="w-3 h-3" />
@@ -356,7 +384,7 @@ export const BackpackWorkspace: React.FC = () => {
 
                     <div className="flex items-center justify-center py-1">
                       <div className="grid grid-cols-5 gap-1.5">
-                        {toEditorGrid(selected.shape).map((row, r) =>
+                        {draftGrid.map((row, r) =>
                           row.map((cell, c) => (
                             <motion.button
                               key={`${r}-${c}`}
@@ -386,9 +414,7 @@ export const BackpackWorkspace: React.FC = () => {
                           <button
                             key={preset.label}
                             onClick={() =>
-                              updateBackpackItem(selected.id, {
-                                shape: structuredClone(preset.matrix),
-                              })
+                              applyShape(structuredClone(preset.matrix))
                             }
                             className="px-2 py-0.5 text-[11px] rounded-full bg-white/8 hover:bg-white/16 cursor-pointer"
                           >
