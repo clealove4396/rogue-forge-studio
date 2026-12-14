@@ -173,6 +173,11 @@ export type BackpackItemCategory =
   | 'key'
   | 'relic';
 
+export interface LinkedCardRef {
+  cardId: string;
+  count: number;
+}
+
 export interface BackpackItem {
   id: string;
   name: string;
@@ -190,6 +195,8 @@ export interface BackpackItem {
   trigger?: string;
   /** Optional relic tier / acquisition source */
   relicTier?: RelicTier;
+  /** Cards granted/provided by this item (e.g. Strike x1, Defend x1) */
+  linkedCards?: LinkedCardRef[];
   tags: string[];
   artDataUrl?: string;
   createdAt: number;

@@ -824,6 +824,15 @@ export const useCardStore = create<CardForgeState>((set, get) => {
       mutateProject((p) => ({
         ...p,
         cards: p.cards.filter((c) => c.id !== id),
+        backpackItems: p.backpackItems.map((item) =>
+          item.linkedCards?.some((lc) => lc.cardId === id)
+            ? {
+                ...item,
+                linkedCards: item.linkedCards.filter((lc) => lc.cardId !== id),
+                updatedAt: now,
+              }
+            : item
+        ),
         tombstones: { ...(p.tombstones ?? {}), [`card:${id}`]: now },
       }));
       const remaining = get().project.cards;

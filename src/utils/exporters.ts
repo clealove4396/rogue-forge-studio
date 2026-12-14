@@ -212,12 +212,13 @@ export function exportProjectMarkdown(project: ProjectData, cards: CardItem[]) {
 
   // Backpack Items (including Relics)
   const bpItems = project.backpackItems ?? [];
+  const cardNameMap = new Map(project.cards.map((c) => [c.id, c.name]));
   if (bpItems.length > 0) {
     lines.push('');
     lines.push('## 物品与遗物');
     lines.push('');
-    lines.push('| 名称 | 分类 | 触发/品阶 | 占格形状 | 格数 | 价格 | 效果 | 描述 |');
-    lines.push('| --- | --- | --- | --- | :---: | :---: | --- | --- |');
+    lines.push('| 名称 | 分类 | 触发/品阶 | 绑定卡牌 | 占格形状 | 格数 | 价格 | 效果 | 描述 |');
+    lines.push('| --- | --- | --- | --- | --- | :---: | :---: | --- | --- |');
     for (const item of bpItems) {
       const triggerOrTier = [
         item.relicTier ? RELIC_TIER_CN[item.relicTier] ?? item.relicTier : '',
@@ -225,8 +226,15 @@ export function exportProjectMarkdown(project: ProjectData, cards: CardItem[]) {
       ]
         .filter(Boolean)
         .join(' / ');
+      const linkedText = (item.linkedCards ?? [])
+        .map((lc) => {
+          const name = cardNameMap.get(lc.cardId);
+          return name ? `${name}×${lc.count}` : null;
+        })
+        .filter(Boolean)
+        .join('、');
       lines.push(
-        `| **${mdCell(item.name)}** | ${BP_CAT_CN[item.category] ?? item.category} | ${mdCell(triggerOrTier || '-')} | \`${shapeToAscii(item.shape)}\` | ${countShapeCells(item.shape)} | ${item.price} | ${mdCell(item.effectText)} | ${mdCell(item.description)} |`
+        `| **${mdCell(item.name)}** | ${BP_CAT_CN[item.category] ?? item.category} | ${mdCell(triggerOrTier || '-')} | ${mdCell(linkedText || '-')} | \`${shapeToAscii(item.shape)}\` | ${countShapeCells(item.shape)} | ${item.price} | ${mdCell(item.effectText)} | ${mdCell(item.description)} |`
       );
     }
   }
@@ -463,12 +471,14 @@ export async function exportProjectExcel(project: ProjectData, cards: CardItem[]
   // Backpack Items Sheet (including Relics)
   const bpItems = project.backpackItems ?? [];
   if (bpItems.length > 0) {
+    const cardNameMap = new Map(project.cards.map((c) => [c.id, c.name]));
     const bpSheet = workbook.addWorksheet('物品与遗物');
     bpSheet.columns = [
       { header: '名称', key: 'name', width: 18 },
       { header: '分类', key: 'category', width: 12 },
       { header: '遗物来源', key: 'relicTier', width: 12 },
       { header: '触发时机', key: 'trigger', width: 16 },
+      { header: '绑定卡牌', key: 'linkedCards', width: 28 },
       { header: '占格形状', key: 'shape', width: 20 },
       { header: '占格数', key: 'cells', width: 10 },
       { header: '价格', key: 'price', width: 10 },
@@ -479,11 +489,19 @@ export async function exportProjectExcel(project: ProjectData, cards: CardItem[]
     h.font = { bold: true, color: { argb: 'FFFFFFFF' } };
     h.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF0F172A' } };
     for (const item of bpItems) {
+      const linkedText = (item.linkedCards ?? [])
+        .map((lc) => {
+          const name = cardNameMap.get(lc.cardId);
+          return name ? `${name}×${lc.count}` : null;
+        })
+        .filter(Boolean)
+        .join('、');
       bpSheet.addRow({
         name: item.name,
         category: BP_CAT_CN[item.category] ?? item.category,
         relicTier: item.relicTier ? RELIC_TIER_CN[item.relicTier] ?? item.relicTier : '',
         trigger: item.trigger ?? '',
+        linkedCards: linkedText,
         shape: shapeToAscii(item.shape),
         cells: countShapeCells(item.shape),
         price: item.price,
