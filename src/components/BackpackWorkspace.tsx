@@ -4,10 +4,12 @@ import {
   Copy,
   ExternalLink,
   Eye,
+  Filter,
   Layers,
   Minus,
   Paintbrush,
   Plus,
+  RotateCcw,
   RotateCw,
   Search,
   Trash2,
@@ -100,6 +102,14 @@ export const BackpackWorkspace: React.FC = () => {
 
   const [search, setSearch] = useState('');
   const [catFilter, setCatFilter] = useState<'all' | BackpackItemCategory>('all');
+  const [rarityFilter, setRarityFilter] = useState<'all' | string>('all');
+  const [cellFilters, setCellFilters] = useState<Array<'1' | '2' | '3' | '4' | '5+'>>([]);
+  const [linkedFilter, setLinkedFilter] = useState<string>('all');
+  const [relicTierFilter, setRelicTierFilter] = useState<'all' | RelicTier>('all');
+  const [sortBy, setSortBy] = useState<
+    'default' | 'updated' | 'cells-asc' | 'cells-desc' | 'price-asc' | 'price-desc' | 'name'
+  >('default');
+  const [filtersExpanded, setFiltersExpanded] = useState(true);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [sketchOpen, setSketchOpen] = useState(false);
   const [cardSearch, setCardSearch] = useState('');
@@ -236,20 +246,104 @@ export const BackpackWorkspace: React.FC = () => {
     if (previewState?.cardId === cardId) setPreviewState(null);
   };
 
+  const boundCardOptions = useMemo(() => {
+    const seen = new Map<string, string>();
+    for (const item of project.backpackItems) {
+      for (const lc of item.linkedCards ?? []) {
+        const c = cardMap.get(lc.cardId);
+        if (c && !seen.has(c.id)) seen.set(c.id, c.name);
+      }
+    }
+    return Array.from(seen.entries())
+      .map(([id, name]) => ({ id, name }))
+      .sort((a, b) => a.name.localeCompare(b.name, 'zh-CN'));
+  }, [project.backpackItems, cardMap]);
+
+  const toggleCellFilter = (key: '1' | '2' | '3' | '4' | '5+') => {
+    setCellFilters((cur) =>
+      cur.includes(key) ? cur.filter((k) => k !== key) : [...cur, key]
+    );
+  };
+
+  const resetFilters = () => {
+    setSearch('');
+    setCatFilter('all');
+    setRarityFilter('all');
+    setCellFilters([]);
+    setLinkedFilter('all');
+    setRelicTierFilter('all');
+    setSortBy('default');
+  };
+
+  const activeFilterCount =
+    (search.trim() ? 1 : 0) +
+    (catFilter !== 'all' ? 1 : 0) +
+    (rarityFilter !== 'all' ? 1 : 0) +
+    cellFilters.length +
+    (linkedFilter !== 'all' ? 1 : 0) +
+    (relicTierFilter !== 'all' ? 1 : 0) +
+    (sortBy !== 'default' ? 1 : 0);
+
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return project.backpackItems.filter((item) => {
+    const list = project.backpackItems.filter((item) => {
       if (catFilter !== 'all' && item.category !== catFilter) return false;
+      if (rarityFilter !== 'all' && item.rarityId !== rarityFilter) return false;
+      if (relicTierFilter !== 'all') {
+        if (item.category !== 'relic' || item.relicTier !== relicTierFilter) return false;
+      }
+      if (cellFilters.length > 0) {
+        const c = countShapeCells(item.shape);
+        const key: '1' | '2' | '3' | '4' | '5+' =
+          c >= 5 ? '5+' : (String(Math.max(1, c)) as '1' | '2' | '3' | '4');
+        if (!cellFilters.includes(key)) return false;
+      }
+      if (linkedFilter === 'linked') {
+        if (!item.linkedCards || item.linkedCards.length === 0) return false;
+      } else if (linkedFilter === 'unlinked') {
+        if (item.linkedCards && item.linkedCards.length > 0) return false;
+      } else if (linkedFilter !== 'all') {
+        if (!item.linkedCards?.some((lc) => lc.cardId === linkedFilter)) return false;
+      }
       if (q) {
+        const linkedNames = (item.linkedCards ?? [])
+          .map((lc) => cardMap.get(lc.cardId)?.name ?? '')
+          .join(' ');
         const hit =
           item.name.toLowerCase().includes(q) ||
           item.effectText.toLowerCase().includes(q) ||
-          item.description.toLowerCase().includes(q);
+          item.description.toLowerCase().includes(q) ||
+          (item.trigger ?? '').toLowerCase().includes(q) ||
+          linkedNames.toLowerCase().includes(q) ||
+          item.tags.some((t) => t.toLowerCase().includes(q));
         if (!hit) return false;
       }
       return true;
     });
-  }, [project.backpackItems, search, catFilter]);
+
+    if (sortBy === 'default') return list;
+    const sorted = [...list];
+    sorted.sort((a, b) => {
+      if (sortBy === 'updated') return (b.updatedAt ?? 0) - (a.updatedAt ?? 0);
+      if (sortBy === 'cells-asc') return countShapeCells(a.shape) - countShapeCells(b.shape);
+      if (sortBy === 'cells-desc') return countShapeCells(b.shape) - countShapeCells(a.shape);
+      if (sortBy === 'price-asc') return (a.price ?? 0) - (b.price ?? 0);
+      if (sortBy === 'price-desc') return (b.price ?? 0) - (a.price ?? 0);
+      if (sortBy === 'name') return a.name.localeCompare(b.name, 'zh-CN');
+      return 0;
+    });
+    return sorted;
+  }, [
+    project.backpackItems,
+    search,
+    catFilter,
+    rarityFilter,
+    relicTierFilter,
+    cellFilters,
+    linkedFilter,
+    sortBy,
+    cardMap,
+  ]);
 
   const selected = useMemo(
     () => project.backpackItems.find((i) => i.id === selectedId) ?? null,
@@ -281,68 +375,280 @@ export const BackpackWorkspace: React.FC = () => {
 
   return (
     <div className="h-full flex flex-col overflow-hidden">
-      {/* Sub-header */}
-      <div className="px-5 pb-2 flex items-center flex-wrap gap-2 shrink-0">
-        <div className="relative w-44">
-          <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 opacity-45" />
-          <input
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="搜索物品 / 遗物..."
-            className="liquid-input w-full pl-8 pr-3 py-1 text-xs rounded-full"
-          />
-        </div>
+      {/* Sub-header & Multi-dimensional Filter Bar */}
+      <div className="px-5 pb-2 space-y-2 shrink-0">
+        <div className="flex items-center flex-wrap gap-2">
+          <div className="relative w-52">
+            <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 opacity-45" />
+            <input
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="搜索物品 / 遗物 / 附带卡牌..."
+              className="liquid-input w-full pl-8 pr-3 py-1 text-xs rounded-full"
+            />
+          </div>
 
-        <div className="inline-flex items-center p-0.5 rounded-full bg-black/15 border border-[var(--cf-border)] text-[11px] flex-wrap">
-          <button
-            onClick={() => setCatFilter('all')}
-            className={`px-2.5 py-0.5 rounded-full cursor-pointer ${
-              catFilter === 'all' ? 'liquid-active-chip font-medium' : 'opacity-65 hover:opacity-100'
-            }`}
-          >
-            全部
-          </button>
-          {(Object.keys(CATEGORY_LABELS) as BackpackItemCategory[]).map((cat) => (
+          <div className="inline-flex items-center p-0.5 rounded-full bg-black/15 border border-[var(--cf-border)] text-[11px] flex-wrap">
             <button
-              key={cat}
-              onClick={() => setCatFilter(cat)}
+              onClick={() => setCatFilter('all')}
               className={`px-2.5 py-0.5 rounded-full cursor-pointer ${
-                catFilter === cat ? 'liquid-active-chip font-medium' : 'opacity-65 hover:opacity-100'
+                catFilter === 'all' ? 'liquid-active-chip font-medium' : 'opacity-65 hover:opacity-100'
               }`}
             >
-              {CATEGORY_LABELS[cat]}
+              全部
             </button>
-          ))}
+            {(Object.keys(CATEGORY_LABELS) as BackpackItemCategory[]).map((cat) => (
+              <button
+                key={cat}
+                onClick={() => setCatFilter(cat)}
+                className={`px-2.5 py-0.5 rounded-full cursor-pointer ${
+                  catFilter === cat ? 'liquid-active-chip font-medium' : 'opacity-65 hover:opacity-100'
+                }`}
+              >
+                {CATEGORY_LABELS[cat]}
+              </button>
+            ))}
+          </div>
+
+          <button
+            type="button"
+            onClick={() => setFiltersExpanded((v) => !v)}
+            className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] border cursor-pointer transition-colors ${
+              filtersExpanded || activeFilterCount > 0
+                ? 'liquid-active-chip font-medium border-transparent'
+                : 'bg-black/15 border-[var(--cf-border)] opacity-75 hover:opacity-100'
+            }`}
+          >
+            <Filter className="w-3 h-3" />
+            筛选
+            {activeFilterCount > 0 && (
+              <span className="px-1.5 py-0 rounded-full bg-white/20 text-[10px] font-mono">
+                {activeFilterCount}
+              </span>
+            )}
+          </button>
+
+          {activeFilterCount > 0 && (
+            <button
+              type="button"
+              onClick={resetFilters}
+              className="inline-flex items-center gap-1 px-2 py-1 rounded-full text-[11px] bg-rose-500/15 text-rose-300 hover:bg-rose-500/25 cursor-pointer"
+              title="清空所有筛选条件"
+            >
+              <RotateCcw className="w-3 h-3" />
+              重置
+            </button>
+          )}
+
+          <span className="text-[11px] opacity-60">
+            显示 {filtered.length} / {project.backpackItems.length} 件
+          </span>
+
+          <div className="ml-auto flex items-center gap-1.5">
+            <GlassButton
+              size="xs"
+              onClick={() => {
+                const id = addBackpackItem('relic');
+                setSelectedId(id);
+              }}
+            >
+              <Plus className="w-3.5 h-3.5 text-amber-400" />
+              新建遗物
+            </GlassButton>
+            <GlassButton
+              size="xs"
+              variant="primary"
+              onClick={() => {
+                const id = addBackpackItem();
+                setSelectedId(id);
+              }}
+            >
+              <Plus className="w-3.5 h-3.5" />
+              新建物品
+            </GlassButton>
+          </div>
         </div>
 
-        <div className="ml-auto flex items-center gap-1.5">
-          <GlassButton
-            size="xs"
-            onClick={() => {
-              const id = addBackpackItem('relic');
-              setSelectedId(id);
-            }}
-          >
-            <Plus className="w-3.5 h-3.5 text-amber-400" />
-            新建遗物
-          </GlassButton>
-          <GlassButton
-            size="xs"
-            variant="primary"
-            onClick={() => {
-              const id = addBackpackItem();
-              setSelectedId(id);
-            }}
-          >
-            <Plus className="w-3.5 h-3.5" />
-            新建物品
-          </GlassButton>
-        </div>
+        {/* Collapsible Matrix Filter Row */}
+        {filtersExpanded && (
+          <div className="liquid-glass rounded-2xl px-3.5 py-2 flex items-center flex-wrap gap-x-4 gap-y-2 text-[11px]">
+            {/* Rarity filter */}
+            <div className="flex items-center flex-wrap gap-1">
+              <span className="opacity-55 mr-0.5">品质</span>
+              <button
+                type="button"
+                onClick={() => setRarityFilter('all')}
+                className={`px-2 py-0.5 rounded-full cursor-pointer ${
+                  rarityFilter === 'all'
+                    ? 'liquid-active-chip font-medium'
+                    : 'bg-white/6 hover:bg-white/12 opacity-70'
+                }`}
+              >
+                全部
+              </button>
+              {project.rarities.map((r) => (
+                <button
+                  key={r.id}
+                  type="button"
+                  onClick={() =>
+                    setRarityFilter((cur) => (cur === r.id ? 'all' : r.id))
+                  }
+                  className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full cursor-pointer ${
+                    rarityFilter === r.id
+                      ? 'liquid-active-chip font-medium'
+                      : 'bg-white/6 hover:bg-white/12 opacity-75'
+                  }`}
+                >
+                  <span
+                    className="w-2 h-2 rounded-full shrink-0"
+                    style={{ backgroundColor: rgbToCss(r.rgb) }}
+                  />
+                  {r.name}
+                </button>
+              ))}
+            </div>
+
+            {/* Grid Cell Count Multi-select */}
+            <div className="flex items-center flex-wrap gap-1">
+              <span className="opacity-55 mr-0.5">占格</span>
+              <button
+                type="button"
+                onClick={() => setCellFilters([])}
+                className={`px-2 py-0.5 rounded-full cursor-pointer ${
+                  cellFilters.length === 0
+                    ? 'liquid-active-chip font-medium'
+                    : 'bg-white/6 hover:bg-white/12 opacity-70'
+                }`}
+              >
+                不限
+              </button>
+              {(['1', '2', '3', '4', '5+'] as const).map((k) => {
+                const active = cellFilters.includes(k);
+                return (
+                  <button
+                    key={k}
+                    type="button"
+                    onClick={() => toggleCellFilter(k)}
+                    className={`px-2 py-0.5 rounded-full cursor-pointer ${
+                      active
+                        ? 'liquid-active-chip font-medium'
+                        : 'bg-white/6 hover:bg-white/12 opacity-75'
+                    }`}
+                  >
+                    {k}格
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* Linked Cards Filter */}
+            <div className="flex items-center flex-wrap gap-1">
+              <span className="opacity-55 mr-0.5">附带卡牌</span>
+              {(
+                [
+                  ['all', '全部'],
+                  ['linked', '有绑卡'],
+                  ['unlinked', '无绑卡'],
+                ] as const
+              ).map(([val, label]) => (
+                <button
+                  key={val}
+                  type="button"
+                  onClick={() => setLinkedFilter(val)}
+                  className={`px-2 py-0.5 rounded-full cursor-pointer ${
+                    linkedFilter === val
+                      ? 'liquid-active-chip font-medium'
+                      : 'bg-white/6 hover:bg-white/12 opacity-75'
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+              {boundCardOptions.length > 0 && (
+                <select
+                  value={
+                    linkedFilter !== 'all' &&
+                    linkedFilter !== 'linked' &&
+                    linkedFilter !== 'unlinked'
+                      ? linkedFilter
+                      : ''
+                  }
+                  onChange={(e) => setLinkedFilter(e.target.value || 'all')}
+                  className="liquid-input px-2 py-0.5 text-[11px] rounded-full cursor-pointer"
+                  title="按特定附带卡牌筛选"
+                >
+                  <option value="">指定卡牌...</option>
+                  {boundCardOptions.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      含「{c.name}」
+                    </option>
+                  ))}
+                </select>
+              )}
+            </div>
+
+            {/* Relic Tier Filter (shown when filtering relics or all if relics exist) */}
+            {(catFilter === 'relic' ||
+              (catFilter === 'all' &&
+                project.backpackItems.some((i) => i.category === 'relic'))) && (
+              <div className="flex items-center flex-wrap gap-1">
+                <span className="opacity-55 mr-0.5">遗物来源</span>
+                <select
+                  value={relicTierFilter}
+                  onChange={(e) =>
+                    setRelicTierFilter(e.target.value as 'all' | RelicTier)
+                  }
+                  className="liquid-input px-2 py-0.5 text-[11px] rounded-full cursor-pointer"
+                >
+                  <option value="all">全部来源</option>
+                  {(Object.keys(RELIC_TIER_LABELS) as RelicTier[]).map((t) => (
+                    <option key={t} value={t}>
+                      {RELIC_TIER_LABELS[t]}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+
+            {/* Sort */}
+            <div className="flex items-center gap-1 ml-auto">
+              <span className="opacity-55">排序</span>
+              <select
+                value={sortBy}
+                onChange={(e) => setSortBy(e.target.value as typeof sortBy)}
+                className="liquid-input px-2.5 py-0.5 text-[11px] rounded-full cursor-pointer"
+              >
+                <option value="default">默认顺序</option>
+                <option value="updated">最近修改</option>
+                <option value="cells-asc">占格数 ↑</option>
+                <option value="cells-desc">占格数 ↓</option>
+                <option value="price-asc">价格 ↑</option>
+                <option value="price-desc">价格 ↓</option>
+                <option value="name">名称排序</option>
+              </select>
+            </div>
+          </div>
+        )}
       </div>
 
       {/* Main Content */}
       <div className="flex-1 min-h-0 flex overflow-hidden">
         <div className="flex-1 overflow-y-auto px-4 pb-8 pt-1">
+          {filtered.length === 0 ? (
+            <div className="h-full min-h-[260px] flex flex-col items-center justify-center gap-3 opacity-70 text-xs">
+              <div>
+                {project.backpackItems.length === 0
+                  ? '暂无物品或遗物，点击右上角「新建物品」或「新建遗物」开始构思'
+                  : '没有符合当前筛选条件的物品'}
+              </div>
+              {activeFilterCount > 0 && (
+                <GlassButton size="xs" onClick={resetFilters}>
+                  <RotateCcw className="w-3 h-3" />
+                  清空筛选条件
+                </GlassButton>
+              )}
+            </div>
+          ) : (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3.5">
             <AnimatePresence mode="popLayout">
               {filtered.map((item) => {
@@ -501,6 +807,7 @@ export const BackpackWorkspace: React.FC = () => {
               })}
             </AnimatePresence>
           </div>
+          )}
         </div>
 
         {/* Right Item & Shape Editor Drawer */}
